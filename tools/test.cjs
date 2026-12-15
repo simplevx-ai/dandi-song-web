@@ -116,6 +116,16 @@ tryit('느낌별 음색 8개', () => {
   const weak = D.vibe(x, 4, 20), strong = D.vibe(x, 4, 120); let dw = 0, ds = 0; for (let j = 0; j < x.length; j++) { dw += Math.abs(weak[j] - x[j]); ds += Math.abs(strong[j] - x[j]); }
   check('느낌별 음색 8개', ok && ds > dw, det.join(', ') + ` / 세기 20%→120% 바뀜 ${(dw / x.length).toFixed(3)}→${(ds / x.length).toFixed(3)}`);
 });
+tryit('긴 노래 4분 편집', () => {
+  const x = D.fakeVoice(240, 11); const det = []; let total = 0;
+  const T = (n, f) => { const [y, t] = ms(f); total += t; det.push(`${n} ${(t / 1000).toFixed(1)}초`); if (y && y.length && y.some((v) => Number.isNaN(v))) throw new Error(n + ' NaN'); };
+  T('분석', () => { D.analyze(x); return null; });
+  T('음정', () => D.pitchCorrect(x, { strength: 0.7, retuneMs: 40 }, {}));
+  T('박자', () => D.quantize(x, 100, 0.5, 0.7, -1, {}));
+  T('느낌', () => D.vibe(x, 0, 70));
+  T('숨소리', () => D.breathReduce(x));
+  check('긴 노래 4분 편집', total < 90000, det.join(' · '));
+});
 tryit('한 번 누르기 도우미', () => {
   const x = D.fakeVoice(8), z = new Float32Array(x.length + SR * 4); z.set(x, SR * 2);
   const t = D.trimSilence(z), br = D.breathReduce(x);

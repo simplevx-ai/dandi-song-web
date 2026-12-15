@@ -1,7 +1,7 @@
 /* 단디 노래만들기 (폰 웹앱) — 화면·녹음·재생·편집 연결 */
 (function () {
   'use strict';
-  const APP_VERSION = '1.1.1';
+  const APP_VERSION = '1.2.0';
   const D = window.Dsp, M = window.Music, SR = D.SR;
   const $ = (id) => document.getElementById(id);
   const qsa = (s, el) => Array.from((el || document).querySelectorAll(s));
@@ -195,7 +195,8 @@
     vocal = y; ver++; pitchMidi = null; ana = null; if (!keepView) { view = { start: 0, len: y.length }; sel = null; cursor = 0; }
     if (sel && sel.e > y.length) sel = null; cursor = Math.min(cursor, y.length); drawWave(); updateInfo();
   }
-  function pushUndo() { undo.push(vocal); if (undo.length > UNDO_MAX) undo.shift(); redo.length = 0; }
+  // 긴 노래(3~5분)는 되돌리기가 폰 메모리를 많이 써서 합쳐 약 160MB(4천만 칸) 안에서만 남김
+  function pushUndo() { undo.push(vocal); redo.length = 0; while (undo.length > UNDO_MAX || (undo.length > 2 && undo.reduce((a, u) => a + u.length, 0) > 40e6)) undo.shift(); }
   $('btnUndo').onclick = () => { if (!undo.length) return; stopPlay(); redo.push(vocal); setVocal(undo.pop(), true); toast('↶ 되돌렸어요'); };
   $('btnRedo').onclick = () => { if (!redo.length) return; stopPlay(); undo.push(vocal); setVocal(redo.pop(), true); toast('↷ 다시 했어요'); };
 
@@ -394,8 +395,8 @@
       const n = ab.length, x = new Float32Array(n);
       for (let ch = 0; ch < ab.numberOfChannels; ch++) { const d = ab.getChannelData(ch); for (let i = 0; i < n; i++) x[i] += d[i] / ab.numberOfChannels; }
       busy(false); recWithBacking = false; pushUndo(); setVocal(D.resample(x, ab.sampleRate));
-      toast('열었어요: ' + f.name); analyzeNow(false);
-    } catch (err) { busy(false); toast('⚠ 이 파일은 열 수 없어요 (WAV·MP3·M4A를 써 보세요)', 5000); }
+      const sec = x.length / ab.sampleRate; toast(`열었어요: ${f.name} (${Math.floor(sec / 60)}분 ${Math.round(sec % 60)}초) → 한 번 누르기·느낌별 음색으로 다듬어 보세요`, 4500); analyzeNow(false);
+    } catch (err) { busy(false); toast('⚠ 이 파일은 이 브라우저에서 열 수 없어요. MP3·M4A·WAV로 바꿔서 올려 보세요', 5000); }
   };
   $('btnFake').onclick = async () => {
     try { const r = await work('fake', { seconds: 12 }, '예시 노래 만드는 중'); recWithBacking = false; pushUndo(); setVocal(r.y); toast('🎵 예시 노래(일부러 음정·박자를 조금 틀리게 부른 것)를 넣었어요. 편집을 연습해 보세요', 5000); await analyzeNow(false); }

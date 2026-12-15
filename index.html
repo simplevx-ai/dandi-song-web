@@ -39,7 +39,7 @@
           <button id="btnAiSing" class="btn navy" type="button">🤖 AI가 먼저 불러 주기</button>
           <button id="btnAiStop" class="btn" type="button">■ 그만</button>
         </div>
-        <div class="hint">AI 가이드는 폰 안에서 만드는 '흥얼거리는 기계 목소리'예요. 음 높이·박자는 멜로디대로 정확하지만 발음은 또렷하지 않아요 → 가사는 위 칸을 보며 따라 부르세요.</div>
+        <div class="hint">AI 가이드는 폰 안에서 만드는 '흥얼거리는 기계 목소리'예요. 음 높이·박자는 멜로디대로 정확하지만 발음은 또렷하지 않아요 → 가사는 위 칸을 보며 따라 부르세요. 사람 같은 목소리(여자·남자)는 큰 AI 모델과 그래픽카드가 필요해서 폰에서는 안 되고, <b>PC판 v0.3.0</b>(그래픽카드 있는 PC)에서 돼요.</div>
         <div class="sub2">녹음할 때 같이 틀 소리 (녹음 중에도 켜고 끌 수 있어요)</div>
         <div class="toggles">
           <label class="chk"><input id="recBack" type="checkbox" checked> 🎹 반주</label>
@@ -50,11 +50,11 @@
         <div class="sl" data-help="AI 가이드 목소리 크기. 익숙해지면 줄이거나 끄고 불러 보세요.">가이드 크기 <input id="recGuideVol" type="range" min="0" max="100" value="70"><output></output></div>
         <div class="tip">🎧 반주·가이드를 틀 때는 <b>이어폰</b>을 끼세요. 스피커로 틀면 같이 녹음돼요. 반주는 [🎹 작곡] 탭에서 만듭니다.</div>
         <div class="row wrap">
-          <button id="btnOpen" class="btn" type="button">📂 노래 파일 올리기</button>
+          <button id="btnOpen" class="btn up" type="button">📂 내 노래 파일 올리기</button>
           <button id="btnFake" class="btn" type="button">🎵 예시 노래로 해 보기</button>
-          <input id="fileIn" type="file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+          <input id="fileIn" type="file" accept="audio/*,video/mp4,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,.webm,.3gp,.amr,.mp4" hidden>
         </div>
-        <div class="hint">이미 녹음한 노래(WAV·MP3·M4A)를 올려서 고칠 수 있어요. ⚠ 개인 연습용이에요. 남이 부른 곡을 올렸다면 바꾼 결과는 공개하지 마세요.</div>
+        <div class="hint">폰에 저장해 둔 내 노래(MP3·M4A·WAV·AAC·OGG 등, 3~5분도 돼요)를 올려 아래 한 번 누르기·느낌별 음색·①~⑤로 다듬고 저장하세요. 반주 없이 목소리만 녹음된 파일이 가장 잘 돼요. ⚠ 개인 연습용이에요. 남이 부른 곡을 올렸다면 바꾼 결과는 공개하지 마세요.</div>
       </div>
 
       <div class="card">

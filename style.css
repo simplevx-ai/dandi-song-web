@@ -28,6 +28,7 @@ h2 { margin: 0 0 10px; font-size: 17px; color: var(--navy); }
 .btn:disabled { opacity: .45; }
 .btn.primary { background: var(--mint); border-color: var(--mint); color: var(--navy); }
 .btn.navy { background: var(--navy); border-color: var(--navy); color: #fff; }
+.btn.up { background: #0E8A74; border-color: #0E8A74; color: #fff; font-weight: 700; font-size: 1.05em; padding-left: 18px; padding-right: 18px; }
 .btn.blue { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.block { display: block; width: 100%; margin-top: 10px; }
 .btn.icon { width: 44px; padding: 0; font-size: 20px; }

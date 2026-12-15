@@ -1,5 +1,5 @@
 // 앱 화면 파일을 폰에 저장해 인터넷 없이도 열리게 한다. (녹음은 IndexedDB에 따로 있음)
-const CACHE = 'dandi-song-web-v1.1.1';
+const CACHE = 'dandi-song-web-v1.2.0';
 const FILES = ['./', 'index.html', 'updater.js', 'style.css', 'dsp.js', 'music.js', 'app.js', 'worker.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
