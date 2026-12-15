@@ -1,0 +1,18 @@
+{
+  "id": "./?app=dandi-song-web",
+  "name": "단디 노래만들기",
+  "short_name": "단디 노래",
+  "description": "폰으로 노래 녹음·음정·박자·음색 편집 + 키워드 작사·아이디어 작곡. 무료 · 만든이 단디",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#162848",
+  "theme_color": "#162848",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

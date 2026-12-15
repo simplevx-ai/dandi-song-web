@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#162848">
+  <meta name="description" content="폰으로 노래를 녹음하고 음정·박자·음색을 다듬고, 키워드 작사와 아이디어 작곡까지. 무료 · 만든이 단디">
+  <title>단디 노래만들기</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="updater.js"></script>
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon-192.png" alt="">
+    <div class="tt"><div class="title">단디 노래만들기</div><div class="sub">녹음 · 음정 · 박자 · 음색 편집 + 작사 · 작곡</div><div class="brand">무료 · 만든이 단디</div></div>
+  </header>
+  <div id="inapp" class="inapp" hidden></div>
+
+  <main>
+    <!-- ───── 녹음·편집 ───── -->
+    <section id="tab-rec" class="tab">
+      <div class="card">
+        <div class="row between"><h2>🎤 녹음</h2><span id="recTime" class="mono muted">0:00</span></div>
+        <div class="recbox">
+          <button id="btnRec" class="recbtn" type="button" aria-label="녹음 시작"><span></span></button>
+          <div class="grow">
+            <div class="meter"><div id="meter"></div></div>
+            <div id="recHint" class="hint">빨간 버튼을 누르면 녹음이 시작됩니다. 다시 누르면 멈춰요.</div>
+          </div>
+        </div>
+        <label class="field">같이 틀 소리
+          <select id="selBacking">
+            <option value="none">없음 (목소리만)</option>
+            <option value="mix">반주 + 가이드 멜로디</option>
+            <option value="back">반주만</option>
+            <option value="guide">가이드 멜로디만</option>
+            <option value="click">박자 소리(메트로놈)</option>
+          </select>
+        </label>
+        <div class="tip">🎧 반주를 틀 때는 <b>이어폰</b>을 끼세요. 스피커로 틀면 반주가 같이 녹음돼요. 반주는 [🎹 작곡] 탭에서 만듭니다.</div>
+        <div class="row wrap">
+          <button id="btnOpen" class="btn" type="button">📂 노래 파일 열기</button>
+          <button id="btnFake" class="btn" type="button">🎵 예시 노래로 해 보기</button>
+          <input id="fileIn" type="file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row between"><h2>〰 내 노래</h2><span id="waveInfo" class="muted small">아직 녹음이 없어요</span></div>
+        <div class="wavewrap"><canvas id="wave" height="150"></canvas></div>
+        <input id="waveScroll" type="range" min="0" max="1000" value="0" hidden aria-label="옆으로 보기">
+        <div id="selInfo" class="selinfo">손가락으로 끌어서 고칠 구간을 고르세요. 고르지 않으면 <b>전체</b>에 적용돼요.</div>
+        <div class="row wrap">
+          <button id="btnPlay" class="btn primary" type="button">▶ 듣기</button>
+          <button id="btnStop" class="btn" type="button">■ 정지</button>
+          <button id="btnSelClear" class="btn" type="button">고른 것 풀기</button>
+          <button id="btnZoomIn" class="btn icon" type="button" aria-label="확대">＋</button>
+          <button id="btnZoomOut" class="btn icon" type="button" aria-label="축소">－</button>
+        </div>
+        <div class="row wrap">
+          <label class="chk"><input id="chkWithBack" type="checkbox"> 반주랑 같이 듣기</label>
+          <label class="chk"><input id="chkPitch" type="checkbox" checked> 음 높이 선(노란 선)</label>
+        </div>
+        <div class="row wrap">
+          <button id="btnUndo" class="btn" type="button">↶ 되돌리기</button>
+          <button id="btnRedo" class="btn" type="button">↷ 다시</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🔍 분석 · 추천</h2>
+        <div class="row wrap">
+          <button id="btnAnalyze" class="btn blue" type="button">내 노래 분석 · 추천</button>
+          <button id="btnAuto" class="btn navy" type="button">✨ 추천대로 한 번에 다듬기</button>
+        </div>
+        <div id="advice" class="advice">녹음하거나 파일을 열면 키·음정·박자·잡음을 살펴보고, 알맞은 설정을 아래 편집 칸에 넣어 드려요.</div>
+      </div>
+
+      <div class="card">
+        <h2>✂ 편집</h2>
+        <div class="chips" id="editChips">
+          <button data-ed="pitch" class="on" type="button">① 음정</button>
+          <button data-ed="time" type="button">② 박자</button>
+          <button data-ed="tone" type="button">③ 음색</button>
+          <button data-ed="clean" type="button">④ 정리</button>
+          <button data-ed="pack" type="button">⑤ 한 번에</button>
+        </div>
+        <div id="edTarget" class="target">적용 범위: 전체</div>
+
+        <div class="edp" data-ed="pitch">
+          <div class="sub2">음정 보정 (틀린 음을 맞는 음으로)</div>
+          <div class="grid2">
+            <label class="field">노래 키<select id="tuKey"></select></label>
+            <label class="field">음계<select id="tuScale"><option value="major">장조 (밝은 느낌)</option><option value="minor">단조 (슬픈 느낌)</option><option value="chromatic">모든 반음 (키 모를 때)</option></select></label>
+          </div>
+          <div class="sl" data-help="추천 60~80%. 100%면 음이 딱 맞지만 덜 사람 같아요.">보정 세기 <input id="tuStr" type="range" min="0" max="100" value="70"><output></output></div>
+          <div class="sl" data-help="추천 30~60ms. 0이면 '오토튠' 로봇 소리. 발라드는 60~100.">바뀌는 빠르기 <input id="tuSpd" type="range" min="0" max="200" value="40"><output></output></div>
+          <div class="sl" data-help="음 전체를 아주 조금 올리거나 내립니다. 보통 0.">미세 조정 <input id="tuCents" type="range" min="-50" max="50" value="0"><output></output></div>
+          <label class="chk"><input id="tuVib" type="checkbox" checked> 떨림(비브라토) 살리기 — 켜 두면 더 자연스러워요</label>
+          <button class="btn navy block" data-act="tune" type="button">🎯 음정 보정 적용</button>
+          <div class="sub2">키 바꾸기 · 목소리 톤</div>
+          <div class="sl" data-help="노래 전체 높이를 반음 단위로. 높아서 힘들면 −2~−3.">키 바꾸기 <input id="trSemi" type="range" min="-12" max="12" value="0"><output></output></div>
+          <div class="sl" data-help="음 높이는 그대로, 목소리를 굵게(−) 가늘게(+). ±2 안쪽이 자연스러워요.">목소리 톤 <input id="trForm" type="range" min="-6" max="6" value="0"><output></output></div>
+          <button class="btn block" data-act="transpose" type="button">키 · 톤 바꾸기 적용</button>
+        </div>
+
+        <div class="edp" data-ed="time" hidden>
+          <div class="sub2">박자 맞추기 (음 시작을 박자에 붙이기)</div>
+          <div class="grid2">
+            <label class="field">빠르기(BPM)<input id="qBpm" type="number" min="40" max="220" value="100" inputmode="numeric"></label>
+            <label class="field">박자 칸<select id="qGrid"><option value="0.5">8분음표 (반 박) · 추천</option><option value="1">4분음표 (한 박)</option><option value="0.25">16분음표 (반의 반 박)</option></select></label>
+          </div>
+          <label class="field">기준<select id="qStart"><option value="auto">첫 음에 맞춤 (반주 없이 불렀을 때)</option><option value="song">반주 시작에 맞춤 (반주 틀고 불렀을 때)</option></select></label>
+          <div class="sl" data-help="추천 50~70%. 100%면 딱딱 맞지만 기계 같아요.">맞추는 세기 <input id="qStr" type="range" min="0" max="100" value="60"><output></output></div>
+          <button class="btn navy block" data-act="quantize" type="button">🥁 박자 맞추기 적용</button>
+          <div class="sub2">빠르기 바꾸기 (음 높이는 그대로)</div>
+          <div class="sl" data-help="100%가 원래 빠르기. 120%면 빨라지고 짧아져요.">속도 <input id="spd" type="range" min="50" max="150" value="100"><output></output></div>
+          <button class="btn block" data-act="speed" type="button">속도 바꾸기 적용</button>
+          <div class="sub2">반주와 맞추기</div>
+          <div class="sl" data-help="목소리가 반주보다 늦게 들리면 −(앞으로), 빠르면 +(뒤로). 보통 −50~−150.">앞뒤로 밀기 <input id="nudge" type="range" min="-400" max="400" step="10" value="0"><output></output></div>
+          <button class="btn block" data-act="nudge" type="button">앞뒤로 밀기 적용 (전체)</button>
+        </div>
+
+        <div class="edp" data-ed="tone" hidden>
+          <label class="field">추천 묶음 (고르면 아래 칸이 채워져요)<select id="tonePreset"></select></label>
+          <label class="chk"><input id="tEq" type="checkbox" checked> EQ — 낮은·중간·높은 소리 크기 따로 조절</label>
+          <label class="field">저음 자르기 (바람·웅웅 소리 없애기)<select id="tLowCut"><option value="0">안 함</option><option value="80" selected>80Hz · 추천</option><option value="120">120Hz (더 깔끔)</option></select></label>
+          <div class="sl" data-help="+면 따뜻하고 두껍게, −면 가볍게.">저음 <input id="tLow" type="range" min="-12" max="12" step="0.5" value="0"><output></output></div>
+          <div class="sl" data-help="+면 앞으로 튀어나오고, −면 부드럽게.">중음 <input id="tMid" type="range" min="-12" max="12" step="0.5" value="-1"><output></output></div>
+          <div class="sl" data-help="+면 또렷하고 밝게. 너무 올리면 날카로워요.">고음 <input id="tHigh" type="range" min="-12" max="12" step="0.5" value="2"><output></output></div>
+          <div class="sl" data-help="숨결 같은 반짝임. +1~+3 추천.">공기감 <input id="tAir" type="range" min="-12" max="12" step="0.5" value="1.5"><output></output></div>
+          <label class="chk"><input id="tComp" type="checkbox" checked> 컴프레서 — 큰 소리·작은 소리 차이 줄여 고르게</label>
+          <div class="sl" data-help="추천 30~60%.">세기 <input id="tCompAmt" type="range" min="0" max="100" value="45"><output></output></div>
+          <label class="chk"><input id="tDe" type="checkbox" checked> 치찰음 줄이기 — 'ㅅ·ㅊ·ㅆ'가 귀를 찌를 때</label>
+          <div class="sl" data-help="추천 4~6dB.">양 <input id="tDeDb" type="range" min="0" max="12" value="5"><output></output></div>
+          <label class="chk"><input id="tDbl" type="checkbox"> 더블링 — 두 번 겹쳐 부른 것처럼 두껍게</label>
+          <div class="sl" data-help="후렴에 20~35% 추천.">양 <input id="tDblAmt" type="range" min="0" max="100" value="30"><output></output></div>
+          <label class="chk"><input id="tDelay" type="checkbox"> 메아리(딜레이)</label>
+          <div class="sl" data-help="되돌아오는 간격. 300~450ms가 무난.">간격 <input id="tDelayMs" type="range" min="60" max="800" step="10" value="330"><output></output></div>
+          <div class="sl" data-help="크면 여러 번 되돌아와요.">반복 <input id="tDelayFb" type="range" min="0" max="80" value="30"><output></output></div>
+          <div class="sl" data-help="메아리 소리 크기. 15~25% 추천.">양 <input id="tDelayMix" type="range" min="0" max="80" value="25"><output></output></div>
+          <label class="chk"><input id="tRev" type="checkbox" checked> 울림(리버브) — 방 → 공연장 같은 공간감</label>
+          <div class="sl" data-help="클수록 넓은 곳.">공간 크기 <input id="tRoom" type="range" min="0" max="100" value="45"><output></output></div>
+          <div class="sl" data-help="추천 15~25%. 많으면 멀리서 들려요.">울림 양 <input id="tRevMix" type="range" min="0" max="80" value="18"><output></output></div>
+          <button class="btn navy block" data-act="tone" type="button">🎨 음색 적용</button>
+        </div>
+
+        <div class="edp" data-ed="clean" hidden>
+          <div class="sl" data-help="이보다 작은 소리(숨소리·잡음)를 줄입니다. 분석하면 알맞게 채워져요.">잡음 줄이기 기준 <input id="cGate" type="range" min="-80" max="-25" value="-55"><output></output></div>
+          <button class="btn block" data-act="gate" type="button">🔇 잡음 줄이기 적용</button>
+          <button class="btn block" data-act="normalize" type="button">📏 크기 맞추기 (가장 큰 소리 −1dB)</button>
+          <div class="sl" data-help="소리를 키우거나(+) 줄입니다(−).">소리 크기 <input id="cGain" type="range" min="-12" max="12" value="3"><output></output></div>
+          <button class="btn block" data-act="gain" type="button">소리 크기 적용</button>
+          <div class="sl" data-help="처음·끝을 서서히 커지고 작아지게.">페이드 <input id="cFade" type="range" min="0" max="5" step="0.5" value="1"><output></output></div>
+          <button class="btn block" data-act="fade" type="button">페이드 인·아웃 적용</button>
+          <div class="sub2">고른 구간만 (먼저 파형에서 끌어 고르세요)</div>
+          <div class="row wrap">
+            <button class="btn" data-act="cut" type="button">✂ 잘라내기</button>
+            <button class="btn" data-act="keeponly" type="button">이 구간만 남기기</button>
+            <button class="btn" data-act="silence" type="button">소리 없애기</button>
+          </div>
+        </div>
+
+        <div class="edp" data-ed="pack" hidden>
+          <label class="field">묶음 고르기<select id="packSel"></select></label>
+          <div id="packDesc" class="tip"></div>
+          <button class="btn navy block" data-act="pack" type="button">⚡ 묶음 적용</button>
+          <div class="tip">편집 순서 팁<br>1) 잡음 줄이기·자르기 → 2) 음정 → 3) 박자 → 4) 음색(울림은 맨 마지막) → 5) 크기 맞추기<br>울림·메아리를 먼저 넣고 음정을 고치면 소리가 뭉개져요. 마음에 안 들면 [↶ 되돌리기].</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>💾 저장 · 녹음함</h2>
+        <div class="row wrap">
+          <button id="btnSave" class="btn" type="button">목소리만 저장 (WAV)</button>
+          <button id="btnSaveMix" class="btn navy" type="button">반주랑 합쳐 저장</button>
+          <button id="btnShare" class="btn" type="button">📤 보내기</button>
+          <button id="btnKeep" class="btn" type="button">📥 녹음함에 넣기</button>
+        </div>
+        <div class="tip">녹음은 <b>이 폰의 녹음함</b>에 자동으로 보관돼요(인터넷으로 나가지 않음). 저장한 WAV는 폰의 '다운로드' 폴더에 있어요.</div>
+        <div id="takes" class="takes"></div>
+      </div>
+    </section>
+
+    <!-- ───── 작사 ───── -->
+    <section id="tab-lyr" class="tab" hidden>
+      <div class="card">
+        <h2>✍ 키워드로 가사 만들기</h2>
+        <label class="field">키워드 (쉼표로 2~3개)<input id="lyKeys" type="text" placeholder="예: 퇴근길, 라면, 엄마" autocomplete="off"></label>
+        <div class="grid2">
+          <label class="field">분위기<select id="lyMood"></select></label>
+          <label class="field">장르<select id="lyGenre"></select></label>
+        </div>
+        <label class="field">구성<select id="lyStruct"></select></label>
+        <label class="chk"><input id="lyRhyme" type="checkbox" checked> 줄 끝 소리 맞추기(운) — 두 줄씩 끝 소리를 비슷하게</label>
+        <div class="row wrap">
+          <button id="btnLyrics" class="btn navy" type="button">✍ 가사 만들기</button>
+          <button id="btnLyrics2" class="btn" type="button">🎲 다른 버전</button>
+        </div>
+        <textarea id="lyText" rows="14" placeholder="여기에 가사가 나옵니다. 직접 고쳐 써도 돼요. [1절] [후렴] 같은 대괄호 이름은 작곡할 때 구간 나누기에 써요."></textarea>
+        <div class="row wrap">
+          <button id="btnLyCopy" class="btn" type="button">📋 복사</button>
+          <button id="btnLyCount" class="btn" type="button">글자 수 보기</button>
+          <button id="btnLyToSong" class="btn blue" type="button">🎹 이 가사로 작곡하기</button>
+        </div>
+        <div id="lyCount" class="countlist"></div>
+        <div class="tip">💡 잘 쓰는 법: 키워드는 장면이 떠오르는 말(장소·물건·때)이 좋아요. 한 줄은 8~13글자가 부르기 편해요. 후렴 첫 줄에 핵심 낱말을 넣으면 귀에 남아요.</div>
+      </div>
+    </section>
+
+    <!-- ───── 작곡 ───── -->
+    <section id="tab-song" class="tab" hidden>
+      <div class="card">
+        <h2>🎹 아이디어로 작곡</h2>
+        <label class="field">아이디어 한 줄<input id="idea" type="text" placeholder="예: 비 오는 날 이별 발라드, 여자, 느리게" autocomplete="off"></label>
+        <button id="btnIdea" class="btn" type="button">💡 아이디어 읽기 (아래 칸 자동 채우기)</button>
+        <div id="ideaNote" class="muted small"></div>
+        <div class="grid2">
+          <label class="field">장르<select id="cGenre"></select></label>
+          <label class="field">분위기<select id="cMood"></select></label>
+          <label class="field">목소리<select id="cVoice"><option>남자</option><option>여자</option></select></label>
+          <label class="field">길이<select id="cLen"></select></label>
+          <label class="field">빠르기(0=추천)<input id="cBpm" type="number" min="0" max="200" value="0" inputmode="numeric"></label>
+          <label class="field">키<select id="cKey"></select></label>
+          <label class="field">장조·단조<select id="cMode"><option value="-1">자동</option><option value="0">장조 (밝음)</option><option value="1">단조 (슬픔)</option></select></label>
+          <label class="field">코드 직접(선택)<input id="cChords" type="text" placeholder="예: C G Am F" autocomplete="off"></label>
+        </div>
+        <div id="genreHelp" class="tip"></div>
+        <label class="chk"><input id="cUseLyrics" type="checkbox"> 작사 탭 가사에 맞춰 멜로디 만들기 (글자 하나에 음 하나)</label>
+        <label class="chk"><input id="cUseRange" type="checkbox"> 내 녹음 음역에 맞추기 (분석한 뒤에 쓸 수 있어요)</label>
+        <div class="row wrap">
+          <button id="btnCompose" class="btn navy" type="button">🎹 작곡하기</button>
+          <button id="btnCompose2" class="btn" type="button">🎲 다른 버전</button>
+        </div>
+      </div>
+      <div class="card" id="songCard" hidden>
+        <h2>🎼 만든 노래</h2>
+        <div id="songSum" class="summary"></div>
+        <div class="row wrap">
+          <button class="btn primary" data-sp="mix" type="button">▶ 반주+멜로디</button>
+          <button class="btn" data-sp="back" type="button">▶ 반주만</button>
+          <button class="btn" data-sp="guide" type="button">▶ 멜로디만</button>
+          <button class="btn" data-sp="stop" type="button">■ 정지</button>
+        </div>
+        <div id="songChart" class="chart"></div>
+        <div class="row wrap">
+          <button id="btnSongWav" class="btn" type="button">💾 반주 WAV</button>
+          <button id="btnSongMidi" class="btn" type="button">💾 MIDI (악보 파일)</button>
+          <button id="btnGoRec" class="btn blue" type="button">🎤 이 반주로 녹음하러 가기</button>
+        </div>
+        <div class="tip">MIDI는 악보 같은 파일이에요. 무료 음악 앱(예: MuseScore)에서 열어 악기·음을 고칠 수 있어요.</div>
+      </div>
+    </section>
+
+    <!-- ───── 도움말 ───── -->
+    <section id="tab-help" class="tab" hidden>
+      <div class="card help">
+        <h2>📘 노래 한 곡 만드는 순서</h2>
+        <ol>
+          <li><b>✍ 작사</b>: 키워드 2~3개 → [가사 만들기]. 마음에 들 때까지 [다른 버전]. 직접 고쳐도 돼요.</li>
+          <li><b>🎹 작곡</b>: 아이디어 한 줄 → [아이디어 읽기] → [작곡하기] → [▶ 반주+멜로디]로 듣기.</li>
+          <li>[🎤 이 반주로 녹음하러 가기] → <b>이어폰</b> 끼고 빨간 버튼 → 가이드 멜로디(피리 소리)를 따라 부르기 → 다시 눌러 멈춤.</li>
+          <li>[내 노래 분석 · 추천] → 설명 읽기 → [✨ 추천대로 한 번에 다듬기].</li>
+          <li>더 고칠 곳은 파형을 손가락으로 끌어 고른 뒤 ①~⑤ 편집. 잘못되면 [↶ 되돌리기].</li>
+          <li>[반주랑 합쳐 저장] → 완성곡 WAV.</li>
+        </ol>
+        <h2>🎙 폰으로 녹음 잘하는 법</h2>
+        <ul>
+          <li>처음 녹음할 때 "마이크 허용"을 물으면 <b>허용</b>을 누르세요.</li>
+          <li>폰 아래쪽 마이크 구멍과 입은 한 뼘 정도. 입력 막대가 크게 부를 때 3/4쯤이면 좋아요.</li>
+          <li>유선 이어폰(마이크 달린 것)이 가장 좋아요. 블루투스 이어폰은 소리가 조금 늦게 들릴 수 있어요 → ② 박자 → [앞뒤로 밀기]로 맞추세요.</li>
+          <li>조용한 방에서, 선풍기·에어컨은 잠깐 끄기. 녹음 중에는 화면이 꺼지지 않게 해 둡니다.</li>
+          <li>디스코드·카톡 안에서 열면 마이크가 막힐 수 있어요 → 오른쪽 위 ⋮ → <b>다른 브라우저로 열기</b>(크롬·삼성 인터넷).</li>
+        </ul>
+        <h2>📖 쉬운 낱말 풀이</h2>
+        <ul class="dict">
+          <li><b>음정</b>: 음의 높낮이가 맞는지. <b>박자</b>: 소리가 제때 나오는지. <b>음색</b>: 목소리 느낌(밝다·따뜻하다·또렷하다).</li>
+          <li><b>키</b>: 노래의 기본 음(도=C, 레=D…). 높아서 힘들면 키를 낮추면 돼요.</li>
+          <li><b>장조/단조</b>: 장조는 밝은 느낌, 단조는 슬프거나 어두운 느낌.</li>
+          <li><b>BPM</b>: 1분에 박자가 몇 번인지. 70은 느린 발라드, 120은 신나는 댄스.</li>
+          <li><b>코드(화음)</b>: 반주에서 같이 울리는 음 묶음. C G Am F는 가장 많이 쓰는 진행 중 하나.</li>
+          <li><b>바뀌는 빠르기(리튠 속도)</b>: 틀린 음을 맞는 음으로 옮기는 빠르기. 0이면 '오토튠' 기계 목소리.</li>
+          <li><b>비브라토</b>: 긴 음 끝에서 목소리를 떠는 것.</li>
+          <li><b>EQ</b>: 소리의 낮은·중간·높은 부분을 따로 키우고 줄이는 것. <b>컴프레서</b>: 큰 소리와 작은 소리 차이를 줄이는 것.</li>
+          <li><b>리버브</b>: 방·공연장 같은 울림. <b>딜레이</b>: 메아리. <b>더블링</b>: 두 번 겹쳐 부른 효과.</li>
+          <li><b>목소리 톤(포먼트)</b>: 음 높이는 그대로 두고 목소리를 굵게/가늘게.</li>
+          <li><b>MIDI</b>: 악보 같은 파일. 다른 음악 앱에서 악기를 바꿀 수 있어요.</li>
+        </ul>
+        <h2>🔒 알아 두기</h2>
+        <ul>
+          <li>모든 소리 처리는 <b>이 폰 안에서만</b> 해요. 녹음·가사가 인터넷으로 나가지 않아요.</li>
+          <li>녹음함은 이 폰의 이 브라우저에만 있어요. 브라우저 기록을 지우면 같이 지워질 수 있으니, 좋은 건 [저장]으로 파일을 남기세요.</li>
+          <li>홈 화면에 추가하면 앱처럼 쓸 수 있고, 인터넷이 없어도 열려요.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>ℹ️ 앱 정보</h2>
+        <div id="appInfo"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="rec" class="on" type="button"><span>🎤</span>녹음·편집</button>
+    <button data-tab="lyr" type="button"><span>✍</span>작사</button>
+    <button data-tab="song" type="button"><span>🎹</span>작곡</button>
+    <button data-tab="help" type="button"><span>📘</span>쓰는 법</button>
+  </nav>
+  <div id="busy" class="busy" hidden><div class="spin"></div><div id="busyText">처리 중…</div></div>
+  <div id="toast"></div>
+  <script src="dsp.js"></script>
+  <script src="music.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
