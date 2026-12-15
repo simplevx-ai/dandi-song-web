@@ -462,5 +462,96 @@
     return notes;
   }
 
-  G.Music = { rng, hasBatchim, J, endClass, Structures, writeLyrics, syllables, countReport, Genres, Moods, Lengths, GenreHelp, defaultBpm, chordNotes, chordName, parseChord, parseLyricSections, compose, chart, render, metronome, midiBytes, readIdeaText };
+  // ───── AI 가이드 노래 (모음 합성 가수) ─────
+  // 서버·키 없이 폰 안에서 가사를 멜로디 음 높이에 맞춰 부른다.
+  // 방식: 성대 소리(톱니파) → 모음 공명(포먼트 3개) + 자음은 잡음·콧소리로 흉내. 말은 또렷하지 않고 '로봇이 흥얼거리는' 정도.
+  const VowelF = { a: [750, 1300, 2600], e: [500, 1850, 2600], eo: [580, 1000, 2500], o: [420, 800, 2500], u: [340, 850, 2300], eu: [350, 1400, 2400], i: [280, 2200, 3000] };
+  const JungV = [['a'], ['e'], ['i', 'a'], ['i', 'e'], ['eo'], ['e'], ['i', 'eo'], ['i', 'e'], ['o'], ['o', 'a'], ['o', 'e'], ['o', 'e'], ['i', 'o'], ['u'], ['u', 'eo'], ['u', 'e'], ['u', 'i'], ['i', 'u'], ['eu'], ['eu', 'i'], ['i']];
+  // 첫소리: [종류, 잡음 중심Hz, 길이ms]  s=막힘(터짐) f=마찰 h=ㅎ n=콧소리 l=ㄹ 0=없음
+  const ChoC = [['s', 1800, 18], ['s', 1800, 12], ['n', 1500, 55], ['s', 4000, 18], ['s', 4000, 12], ['l', 1300, 28], ['n', 1000, 55], ['s', 1000, 18], ['s', 1000, 12], ['f', 5000, 85], ['f', 5000, 100], ['0', 0, 0], ['f', 3500, 45], ['f', 3500, 35], ['f', 3500, 70], ['s', 1800, 55], ['s', 4000, 55], ['s', 1000, 55], ['h', 0, 60]];
+  // 받침: n=콧소리(ㄴ ㅁ ㅇ), l=ㄹ, x=막힘(소리 끊기), ''=없음
+  const JongC = ['', 'x', 'x', 'x', 'n', 'n', 'n', 'x', 'l', 'l', 'l', 'l', 'l', 'l', 'l', 'l', 'n', 'x', 'x', 'x', 'x', 'ng', 'x', 'x', 'x', 'x', 'x', 'x'];
+  function hangul(c) {
+    const u = String(c || '').charCodeAt(0) - 0xac00;
+    if (!(u >= 0 && u < 11172)) return { cho: 11, jung: 0, jong: 0 }; // 한글이 아니면 '아'
+    return { cho: Math.floor(u / 588), jung: Math.floor((u % 588) / 28), jong: u % 28 };
+  }
+  /** 노래 전체 길이의 가이드 목소리. voice: '남자'|'여자' */
+  function sing(s, voice) {
+    const spb = s.secPerBeat, n = Math.floor((s.totalBars * 4 + 2) * spb * SR), y = new Float32Array(n);
+    const fem = (voice || (s.idea && s.idea.voice)) === '여자', fs = fem ? 1.17 : 1;
+    let seed = 7; const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 2147483648 - 1; };
+    // 공명 거르개 3개(클랫 방식, 크기 1로 맞춤)
+    const R = [0, 1, 2].map(() => ({ y1: 0, y2: 0, a: 0, b: 0, c: 0 }));
+    const setR = (r, f, bw) => { const rr = Math.exp(-Math.PI * bw / SR), th = 2 * Math.PI * Math.min(f, SR * 0.45) / SR; r.b = 2 * rr * Math.cos(th); r.c = -rr * rr; r.a = 1 - r.b - r.c; };
+    const runR = (r, x) => { const v = r.a * x + r.b * r.y1 + r.c * r.y2; r.y2 = r.y1; r.y1 = v; return v; };
+    const BW = [90, 110, 170];
+    let ph = 0, tilt = 0, prevMidi = 0;
+    const notes = s.melody.slice().sort((p, q) => p.beat - q.beat);
+    for (let k = 0; k < notes.length; k++) {
+      const nt = notes[k], st = Math.floor(nt.beat * spb * SR), dur = Math.max(0.12, nt.len * spb), len = Math.floor(dur * SR);
+      const h = hangul(nt.syl || '라'), jv = JungV[h.jung], cc = ChoC[h.cho], coda = JongC[h.jong];
+      const vA = VowelF[jv[0]], vB = VowelF[jv[jv.length - 1]];
+      const consS = cc[0] === '0' ? 0 : Math.min(Math.floor(cc[2] / 1000 * SR), Math.floor(len * 0.3));
+      const codaS = coda ? Math.floor(len * (coda === 'x' ? 0.12 : 0.28)) : 0;
+      const glideS = jv.length > 1 ? Math.floor(0.07 * SR) : 0;
+      const nb = cc[0] === 's' || cc[0] === 'f' ? Biquad2(cc[1]) : null;
+      const startMidi = prevMidi && nt.beat * spb - (k ? (notes[k - 1].beat + notes[k - 1].len) * spb : -9) < 0.25 ? prevMidi : nt.midi;
+      prevMidi = nt.midi;
+      for (let i = 0; i < len && st + i < n; i++) {
+        const t = i / SR;
+        if ((i & 31) === 0) { // 32칸마다 공명 위치 새로 계산
+          let F;
+          const vi = i - consS;
+          if (vi < 0) F = cc[0] === 'n' ? [250, cc[1], 2500] : cc[0] === 'l' ? [350, 1300, 2700] : vA;
+          else if (glideS && vi < glideS) { const w = vi / glideS; F = vA.map((v, j) => v + (vB[j] - v) * w); }
+          else F = vB;
+          if (codaS && i > len - codaS && coda !== 'x') F = coda === 'l' ? [350, 1250, 2700] : coda === 'ng' ? [260, 1100, 2500] : [250, 1300, 2500];
+          for (let j = 0; j < 3; j++) setR(R[j], F[j] * fs, BW[j] * (j === 0 && (coda && i > len - codaS || cc[0] === 'n' && vi < 0) ? 0.6 : 1));
+        }
+        // 음 높이: 앞 음에서 40ms 미끄러짐 + 0.3초 뒤 떨림
+        const gl = Math.min(1, t / 0.04), m = startMidi + (nt.midi - startMidi) * gl + (t > 0.3 ? 0.28 * Math.sin(2 * Math.PI * 5.4 * (t - 0.3)) * Math.min(1, (t - 0.3) * 4) : 0);
+        const f0 = 440 * Math.pow(2, (m - 69) / 12), dt = f0 / SR; ph += dt; if (ph >= 1) ph -= 1;
+        // 톱니파(PolyBLEP로 거친 소리 줄임)
+        let saw = 2 * ph - 1; if (ph < dt) { const q = ph / dt; saw -= q + q - q * q - 1; } else if (ph > 1 - dt) { const q = (ph - 1) / dt; saw -= q * q + q + q + 1; }
+        tilt += 0.12 * (saw - tilt);
+        // 목소리 크기: 자음 동안 작게, 받침 막힘이면 끝에서 끊김
+        let env = Math.min(1, t / 0.02) * Math.min(1, (len - i) / (0.035 * SR));
+        const vi = i - consS;
+        if (vi < 0) env *= cc[0] === 'n' ? 0.45 : cc[0] === 'l' ? 0.6 : 0;
+        else if (consS && vi < 0.015 * SR) env *= vi / (0.015 * SR);
+        if (codaS && i > len - codaS) env *= coda === 'x' ? 0 : 0.5;
+        const src = tilt * env + rnd() * 0.02 * env;
+        let v = runR(R[2], runR(R[1], runR(R[0], src)));
+        // 자음 잡음
+        if (vi < 0 && cc[0] !== 'n' && cc[0] !== 'l') {
+          const ce = Math.min(1, i / (0.004 * SR)) * Math.min(1, (consS - i) / (0.006 * SR));
+          if (cc[0] === 'h') v += runR(R[0], rnd() * 0.25) * ce;
+          else if (nb) v += nb(rnd()) * ce * (cc[0] === 'f' ? 0.22 : 0.35);
+        }
+        y[st + i] += v * nt.vel;
+      }
+    }
+    const out = D.reverb(y, 0.35, 0.5, 0.1);
+    return D.normalize(out, -3);
+  }
+  function Biquad2(f) { const bp = D.Biquad.highPass(Math.max(500, f * 0.6), 0.7), lp = D.Biquad.lowPass(Math.min(15000, f * 1.8), 0.7); return (x) => lp.run(bp.run(x)); }
+
+  /** 노래방 가사 줄: [{ text, t0, t1, sec }] (초) — 멜로디에 실린 글자 순서대로 줄을 나눔 */
+  function lyricLines(s) {
+    const spb = s.secPerBeat, out = [];
+    for (const sec of s.sections) {
+      if (!sec.lines) continue;
+      const mel = s.melody.filter((nt) => nt.syl && nt.beat >= sec.startBar * 4 && nt.beat < (sec.startBar + sec.bars) * 4); let k = 0;
+      sec.lines.forEach((line) => {
+        const c = syllables(line).length; if (!c) return;
+        const ns = mel.slice(k, k + c); k += c; if (!ns.length) return;
+        out.push({ text: line.trim(), sec: sec.name, t0: ns[0].beat * spb, t1: (ns[ns.length - 1].beat + ns[ns.length - 1].len) * spb, notes: ns.map((nt) => nt.beat * spb) });
+      });
+    }
+    for (let i = 0; i < out.length; i++) out[i].t2 = i + 1 < out.length ? out[i + 1].t0 : out[i].t1 + 2; // 다음 줄 전까지 강조
+    return out;
+  }
+
+  G.Music = { rng, hasBatchim, J, endClass, Structures, writeLyrics, syllables, countReport, Genres, Moods, Lengths, GenreHelp, defaultBpm, chordNotes, chordName, parseChord, parseLyricSections, compose, chart, render, metronome, midiBytes, readIdeaText, sing, lyricLines, hangul };
 })(typeof self !== 'undefined' ? self : globalThis);

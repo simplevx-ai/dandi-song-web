@@ -105,6 +105,33 @@ tryit('코드 직접 넣기', () => {
 });
 tryit('메트로놈', () => { const y = M.metronome(120, 2); check('메트로놈', Math.abs(y.length / SR - 4) < 0.01, `${(y.length / SR).toFixed(2)}초`); });
 
+tryit('느낌별 음색 8개', () => {
+  const x = D.fakeVoice(8); let ok = D.Vibes.length === 8; const det = [];
+  D.Vibes.forEach((v, i) => {
+    const [y, t] = ms(() => D.vibe(x, i, v[2])); let d = 0; for (let j = 0; j < x.length; j++) d += Math.abs(y[j] - x[j]);
+    const p = D.peak(y); if (y.length !== x.length || !(p > 0.5 && p < 0.95) || d / x.length < 0.01 || y.some(Number.isNaN)) ok = false;
+    if (/[김이박최정강조윤장임]\S{1,2}\s?(목소리|창법)/.test(v.join(' '))) ok = false; // 실제 가수 이름 금지
+    det.push(`${v[0].split(' ')[0]} ${t}ms`);
+  });
+  const weak = D.vibe(x, 4, 20), strong = D.vibe(x, 4, 120); let dw = 0, ds = 0; for (let j = 0; j < x.length; j++) { dw += Math.abs(weak[j] - x[j]); ds += Math.abs(strong[j] - x[j]); }
+  check('느낌별 음색 8개', ok && ds > dw, det.join(', ') + ` / 세기 20%→120% 바뀜 ${(dw / x.length).toFixed(3)}→${(ds / x.length).toFixed(3)}`);
+});
+tryit('한 번 누르기 도우미', () => {
+  const x = D.fakeVoice(8), z = new Float32Array(x.length + SR * 4); z.set(x, SR * 2);
+  const t = D.trimSilence(z), br = D.breathReduce(x);
+  check('앞뒤 빈 곳 자르기', t.y.length < z.length - SR * 3.5 && t.start > SR * 1.8, `${(z.length / SR).toFixed(1)}초 → ${(t.y.length / SR).toFixed(1)}초`);
+  check('숨소리 줄이기', br.length === x.length && D.peak(br) > D.peak(x) * 0.9, '노래 부분 크기 그대로');
+});
+tryit('AI 가이드 노래', () => {
+  const ly = M.writeLyrics({ keywords: '퇴근길, 라면', mood: '잔잔', seed: 1 });
+  const s = M.compose({ genre: '발라드', mood: '잔잔', voice: '여자', lyrics: ly, seed: 1 });
+  const [v, t] = ms(() => M.sing(s)); const pt = D.yin(v); let ok = 0;
+  for (const nt of s.melody) { const f = pt.f0At((nt.beat + nt.len * 0.5) * s.secPerBeat * SR); if (f > 0 && Math.abs(D.midiOf(f) - nt.midi) < 0.5) ok++; }
+  const L = M.lyricLines(s), h = M.hangul('밥');
+  check('AI 가이드 노래', ok >= s.melody.length * 0.95 && !v.some(Number.isNaN) && h.cho === 7 && h.jung === 0 && h.jong === 17, `음 ${s.melody.length}개 중 ${ok}개 음 높이 맞음, ${(v.length / SR).toFixed(0)}초 ${t}ms`);
+  check('노래방 가사 줄', L.length > 8 && L.every((l, i) => l.t1 > l.t0 && (i === 0 || l.t0 >= L[i - 1].t0)), `${L.length}줄, 첫 줄 ${L[0].t0.toFixed(1)}초 '${L[0].text}'`);
+});
+
 lines.unshift(`단디 노래만들기 웹앱 자체 시험 — 통과 ${pass}, 실패 ${fail}, ${((Date.now() - t0) / 1000).toFixed(1)}초`);
 console.log(lines.join('\n'));
 process.exit(fail ? 1 : 0);

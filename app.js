@@ -1,7 +1,7 @@
 /* 단디 노래만들기 (폰 웹앱) — 화면·녹음·재생·편집 연결 */
 (function () {
   'use strict';
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const D = window.Dsp, M = window.Music, SR = D.SR;
   const $ = (id) => document.getElementById(id);
   const qsa = (s, el) => Array.from((el || document).querySelectorAll(s));
@@ -50,9 +50,31 @@
   function toBuffer(x) { const c = ac(), b = c.createBuffer(1, Math.max(1, x.length), SR); b.copyToChannel ? b.copyToChannel(x, 0) : b.getChannelData(0).set(x); return b; }
   let playing = null; // { srcs, t0, from, to, kind }
   function stopPlay() {
+    if (!rec) { karaokeStop(); liveGains = null; }
     if (!playing) return; for (const s of playing.srcs) { try { s.onended = null; s.stop(); } catch (e) { /* 이미 끝남 */ } }
     playing = null; $('btnPlay').textContent = '▶ 듣기'; drawWave();
   }
+  // 같이 틀 소리: 반주·AI 가이드·멜로디·박자 (녹음 중에도 켜고 끔)
+  const PART = { back: ['recBack', 0.75], sing: ['recGuide', 1.0], mel: ['recMel', 0.6], click: ['recClick', 0.6] };
+  function partBuf(k) {
+    if (k === 'click') return backingFor('click');
+    if (!songAudio) return null; return k === 'back' ? songAudio.back : k === 'sing' ? songAudio.sing : songAudio.guide;
+  }
+  function partGain(k, force) { const on = force && force[k] != null ? force[k] : $(PART[k][0]).checked; return on ? PART[k][1] * (k === 'sing' ? val('recGuideVol') / 70 : 1) : 0; }
+  let liveGains = null, liveForce = null;
+  function startParts(c, t0, fromSec, durSec, force) {
+    const srcs = [], gains = {};
+    for (const k of Object.keys(PART)) {
+      const b = partBuf(k); if (!b || fromSec * SR >= b.length) continue; // 꺼진 것도 만들어 둬야 중간에 켤 수 있음
+      if (k === 'click' && !song && !(force ? force.click : $('recClick').checked)) continue;
+      const g = c.createGain(); g.gain.value = partGain(k, force); const src = c.createBufferSource(); src.buffer = toBuffer(b); src.connect(g); g.connect(c.destination);
+      if (durSec != null) src.start(t0, fromSec, durSec); else src.start(t0, fromSec);
+      srcs.push(src); gains[k] = g;
+    }
+    liveGains = gains; liveForce = force || null; return srcs;
+  }
+  function refreshGains() { if (!liveGains) return; for (const k in liveGains) liveGains[k].gain.value = partGain(k, liveForce); }
+
   function playVocal() {
     if (!vocal.length) { toast('먼저 녹음하거나 파일을 여세요'); return; }
     stopPlay(); const c = ac();
@@ -60,10 +82,10 @@
     const t0 = c.currentTime + 0.05, srcs = [];
     const s = c.createBufferSource(); s.buffer = toBuffer(vocal); s.connect(c.destination); s.start(t0, from / SR, (to - from) / SR); srcs.push(s);
     if ($('chkWithBack').checked) {
-      const bk = backingFor($('selBacking').value === 'none' ? 'back' : $('selBacking').value);
-      if (bk && from < bk.length) { const g = c.createGain(); g.gain.value = 0.7; const b = c.createBufferSource(); b.buffer = toBuffer(bk); b.connect(g); g.connect(c.destination); b.start(t0, from / SR, (to - from) / SR); srcs.push(b); }
-      else if (!bk) toast('반주가 없어요. [🎹 작곡]에서 먼저 만드세요');
+      if (!songAudio) toast('반주가 없어요. [🎹 작곡]에서 먼저 만드세요');
+      else srcs.push(...startParts(c, t0, from / SR, (to - from) / SR));
     }
+    if (recWithBacking && song) karaokeStart(c, t0, from / SR);
     s.onended = () => { if (playing && playing.srcs[0] === s) { cursor = sel ? sel.s : 0; stopPlay(); } };
     playing = { srcs, t0, from, to, kind: 'vocal' }; $('btnPlay').textContent = '⏸ 듣는 중'; anim();
   }
@@ -232,6 +254,7 @@
   }
 
   async function act(name) {
+    lastWasVibe = false;
     switch (name) {
       case 'tune': return doEdit('음정 보정', [tuneStep()]);
       case 'transpose': { const se = val('trSemi'), fo = val('trForm'); if (!se && !fo) return toast('키 바꾸기나 목소리 톤을 0이 아닌 값으로 옮기세요'); return doEdit(`키 ${se > 0 ? '+' : ''}${se} · 톤 ${fo > 0 ? '+' : ''}${fo}`, [{ op: 'transpose', semis: se, formant: fo, label: '키 바꾸는 중' }]); }
@@ -300,6 +323,8 @@
   let rec = null;
   async function startRec() {
     if (rec) return;
+    const want = $('recBack').checked || $('recGuide').checked || $('recMel').checked || $('recClick').checked;
+    if (want && song && $('recGuide').checked && !songAudio.sing) { try { await ensureSing(); } catch (e) { toast('⚠ AI 가이드를 못 만들었어요: ' + e.message); } }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micHelp('nosupport'); return; }
     stopPlay(); const c = ac(); let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); }
@@ -315,20 +340,23 @@
       if (total / c.sampleRate > 600) stopRec();
     };
     src.connect(proc); proc.connect(mute); mute.connect(c.destination);
-    const kind = $('selBacking').value; let bk = null, backStart = 0, bsrc = null;
-    if (kind !== 'none') {
-      bk = backingFor(kind);
-      if (!bk) toast('반주가 없어서 목소리만 녹음해요. [🎹 작곡]에서 반주를 먼저 만드세요', 4000);
-      else { backStart = c.currentTime + 0.25; bsrc = c.createBufferSource(); bsrc.buffer = toBuffer(bk); bsrc.connect(c.destination); bsrc.start(backStart); }
+    let backStart = 0, bsrcs = [];
+    if (want) {
+      if (!songAudio && !$('recClick').checked) toast('반주가 없어서 목소리만 녹음해요. [🎹 작곡]에서 반주를 먼저 만드세요', 4000);
+      backStart = c.currentTime + 0.25; bsrcs = startParts(c, backStart, 0, null);
+      if (bsrcs.length && song) karaokeStart(c, backStart, 0);
     }
+    const bsrc = bsrcs.length ? bsrcs : null;
     let lock = null; try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* 화면 켜짐 유지 못 해도 녹음은 됨 */ }
     rec = { stream, src, proc, mute, chunks, get firstT() { return firstT; }, get total() { return total; }, bk: !!bsrc, backStart, bsrc, lock, sr: c.sampleRate };
+    if (bsrc && song) $('lyrBox').classList.add('big');
     $('btnRec').classList.add('on'); $('recHint').textContent = bsrc ? '● 녹음 중 — 반주에 맞춰 부르세요. 다 부르면 다시 누르세요.' : '● 녹음 중… 다 부르면 빨간 버튼을 다시 누르세요.';
   }
   function stopRec() {
     if (!rec) return; const r = rec; rec = null; const c = ac();
     try { r.proc.disconnect(); r.src.disconnect(); r.mute.disconnect(); } catch (e) { /* 무시 */ }
-    r.stream.getTracks().forEach((t) => t.stop()); if (r.bsrc) { try { r.bsrc.stop(); } catch (e) { /* 무시 */ } }
+    r.stream.getTracks().forEach((t) => t.stop()); if (r.bsrc) for (const b of r.bsrc) { try { b.stop(); } catch (e) { /* 무시 */ } }
+    karaokeStop(); liveGains = null; $('lyrBox').classList.remove('big');
     if (r.lock) r.lock.release().catch(() => {});
     $('btnRec').classList.remove('on'); $('meter').style.width = '0%';
     let x = new Float32Array(r.total); let o = 0; for (const ch of r.chunks) { x.set(ch, o); o += ch.length; }
@@ -432,7 +460,7 @@
     if (newSeed) lyricSeed++; const keys = $('lyKeys').value.trim();
     if (!keys) { toast('키워드를 2~3개 넣어 주세요 (예: 퇴근길, 라면)'); $('lyKeys').focus(); return; }
     $('lyText').value = M.writeLyrics({ keywords: keys, mood: $('lyMood').value, genre: $('lyGenre').value, structure: $('lyStruct').value, seed: lyricSeed, rhyme: $('lyRhyme').checked });
-    store.set('lyKeys', keys); store.set('lyMood', $('lyMood').value); store.set('lyGenre', $('lyGenre').value); store.set('lyText', $('lyText').value);
+    store.set('lyKeys', keys); store.set('lyMood', $('lyMood').value); store.set('lyGenre', $('lyGenre').value); store.set('lyText', $('lyText').value); renderLyrics();
     showCount(); toast(newSeed ? '🎲 다른 버전을 만들었어요' : '✍ 가사를 만들었어요. 마음대로 고쳐 써도 돼요');
   }
   function showCount() {
@@ -440,7 +468,7 @@
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('btnLyrics').onclick = () => makeLyrics(false); $('btnLyrics2').onclick = () => makeLyrics(true);
-  $('lyText').addEventListener('input', () => store.set('lyText', $('lyText').value));
+  $('lyText').addEventListener('input', () => { store.set('lyText', $('lyText').value); renderLyrics(); });
   $('btnLyCount').onclick = showCount;
   $('btnLyCopy').onclick = async () => { try { await navigator.clipboard.writeText($('lyText').value); toast('📋 복사했어요'); } catch (e) { $('lyText').select(); document.execCommand('copy'); toast('📋 복사했어요'); } };
   $('btnLyToSong').onclick = () => { if (!$('lyText').value.trim()) return toast('먼저 가사를 만들어 주세요'); $('cUseLyrics').checked = true; $('cGenre').value = $('lyGenre').value; $('cMood').value = $('lyMood').value; showGenreHelp(); showTab('song'); toast('가사에 맞춰 멜로디를 만들게요 → [🎹 작곡하기]'); };
@@ -470,7 +498,7 @@
     try {
       const r = await work('compose', { idea }, '작곡하는 중 (몇 초 걸려요)');
       song = r.song; const mix = D.normalize(D.mix(r.back, 0.85, r.guide, 0.75, 0), -1.5);
-      songAudio = { back: r.back, guide: r.guide, mix }; baseKey = '';
+      songAudio = { back: r.back, guide: r.guide, mix, sing: null }; baseKey = ''; renderLyrics();
       $('songCard').hidden = false; $('songSum').textContent = song.summary;
       $('songChart').innerHTML = r.chart.map((c) => `<div class="sec"><div class="sn">[${esc(c.name)}] ${c.bars}마디</div>${c.rows.map((row) => `<div class="bars">${row.map((x) => `<span>${esc(x)}</span>`).join('')}</div>`).join('')}${c.sung.map((s) => `<div class="sung">♪ ${esc(s)}</div>`).join('')}</div>`).join('');
       if (!$('cKey').value || +$('cKey').value < 0) { /* 자동 키 그대로 */ }
@@ -482,16 +510,133 @@
   qsa('[data-sp]').forEach((b) => { b.onclick = () => { const k = b.dataset.sp; if (k === 'stop' || !songAudio) return stopPlay(); playRaw(songAudio[k], 'song'); }; });
   $('btnSongWav').onclick = () => { if (!songAudio) return; download(D.wavBytes(songAudio.back), `단디노래_반주_${song.genre}_${song.bpm}bpm_${stamp()}.wav`, 'audio/wav'); };
   $('btnSongMidi').onclick = () => { if (!song) return; download(M.midiBytes(song), `단디노래_${song.genre}_${stamp()}.mid`, 'audio/midi'); };
-  $('btnGoRec').onclick = () => { stopPlay(); $('selBacking').value = 'mix'; showTab('rec'); toast('🎧 이어폰을 끼고 빨간 버튼을 누르면 반주가 나오면서 녹음돼요', 5000); };
+  $('btnGoRec').onclick = () => { stopPlay(); $('recBack').checked = true; $('recGuide').checked = true; showTab('rec'); toast('🎧 이어폰을 끼고 빨간 버튼을 누르면 반주가 나오면서 녹음돼요', 5000); };
+
+  // ───────── 노래방 가사 ─────────
+  let kLines = [], kClock = null, kRaf = 0, kNow = -2;
+  function renderLyrics() {
+    const box = $('lyrLines'); kNow = -2;
+    const timed = song ? M.lyricLines(song) : [];
+    if (timed.length) {
+      kLines = timed; $('lyrSrc').textContent = '작곡한 멜로디에 맞춰 밝아져요';
+      box.innerHTML = timed.map((l, i) => { let k = 0; return `<div class="lyr" data-i="${i}">${i === 0 || timed[i - 1].sec !== l.sec ? `<span class="sec">${esc(l.sec)}</span>` : ''}${Array.from(l.text).map((ch) => (/[가-힣A-Za-z0-9]/.test(ch) ? `<span data-k="${k++}">${esc(ch)}</span>` : esc(ch))).join('')}</div>`; }).join('');
+      return;
+    }
+    kLines = [];
+    const txt = $('lyText').value.trim();
+    if (!txt) { $('lyrSrc').textContent = ''; box.innerHTML = '<div class="lyr-empty">가사가 없어요. [✍ 작사]에서 만들면 여기에 크게 보여요.</div>'; return; }
+    $('lyrSrc').textContent = '작곡하면 노래에 맞춰 줄이 밝아져요';
+    box.innerHTML = txt.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^\[.*\]$/.test(l) ? `<div class="lyr"><span class="sec">${esc(l.slice(1, -1))}</span></div>` : `<div class="lyr st">${esc(l)}</div>`)).join('');
+  }
+  function karaokeStart(c, t0, fromSec) {
+    karaokeStop(); if (!kLines.length) return; kClock = { c, t0, fromSec };
+    const tick = () => { if (!kClock) return; karaokeAt(kClock.fromSec + kClock.c.currentTime - kClock.t0); kRaf = requestAnimationFrame(tick); };
+    kRaf = requestAnimationFrame(tick);
+  }
+  function karaokeStop() {
+    kClock = null; cancelAnimationFrame(kRaf); kNow = -2; if (!kLines.length) return;
+    qsa('#lyrLines .lyr').forEach((d) => { d.classList.remove('now', 'done'); d.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); });
+  }
+  function karaokeAt(t) {
+    let cur = -1; for (let i = 0; i < kLines.length; i++) if (t >= kLines[i].t0 - 0.8) cur = i;
+    if (cur >= 0 && t > kLines[cur].t2) cur = -1;
+    const rows = qsa('#lyrLines .lyr');
+    if (cur !== kNow) {
+      rows.forEach((d, i) => { d.classList.toggle('now', i === cur); d.classList.toggle('done', cur >= 0 ? i < cur : !!kLines[i] && t > kLines[i].t2); });
+      if (cur >= 0) { const box = $('lyrLines'), d = rows[cur]; box.scrollTop = Math.max(0, d.offsetTop - box.offsetTop - box.clientHeight / 3); }
+      kNow = cur;
+    }
+    if (cur >= 0) { const L = kLines[cur]; rows[cur].querySelectorAll('[data-k]').forEach((sp) => { const k = +sp.dataset.k; sp.classList.toggle('on', k < L.notes.length && t >= L.notes[k]); }); }
+    return cur;
+  }
+
+  // ───────── AI 가이드 노래 ─────────
+  async function ensureSong() {
+    if (song) return true;
+    if (!$('lyText').value.trim()) { toast('먼저 [✍ 작사]에서 가사를 만들거나 [🎹 작곡]에서 작곡해 주세요', 4500); return false; }
+    $('cUseLyrics').checked = true; toast('가사에 맞춰 먼저 작곡할게요'); await composeNow(false); showTab('rec'); return !!song;
+  }
+  async function ensureSing() {
+    if (!song) return null; if (songAudio.sing) return songAudio.sing;
+    const r = await work('sing', { song, voice: song.idea && song.idea.voice }, 'AI가 가사를 부르는 중 (처음 한 번만)');
+    songAudio.sing = r.y; return r.y;
+  }
+  $('btnAiSing').onclick = async () => {
+    if (rec) return toast('녹음 중에는 못 해요');
+    if (!(await ensureSong())) return;
+    try { await ensureSing(); } catch (e) { return toast('⚠ AI 가이드 실패: ' + e.message, 5000); }
+    stopPlay(); const c = ac(), t0 = c.currentTime + 0.1;
+    const srcs = startParts(c, t0, 0, null, { back: $('recBack').checked, sing: true, mel: $('recMel').checked, click: $('recClick').checked });
+    if (!srcs.length) return;
+    srcs[0].onended = () => { if (playing && playing.kind === 'ai') stopPlay(); };
+    playing = { srcs, t0, from: 0, to: songAudio.back.length, kind: 'ai' };
+    $('lyrBox').classList.add('big'); karaokeStart(c, t0, 0); $('lyrBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('🤖 AI가 먼저 불러요. 가사를 보며 익힌 뒤 빨간 버튼으로 녹음하세요', 4500);
+  };
+  $('btnAiStop').onclick = () => { stopPlay(); $('lyrBox').classList.remove('big'); };
+  ['recBack', 'recGuide', 'recMel', 'recClick', 'recGuideVol'].forEach((id) => $(id).addEventListener('input', refreshGains));
+  ['recBack', 'recGuide', 'recMel', 'recClick'].forEach((id) => $(id).addEventListener('change', () => { refreshGains(); if (id === 'recGuide' && $(id).checked && song && !songAudio.sing && !rec) ensureSing().catch(() => {}); }));
+
+  // ───────── 한 번 누르기 ─────────
+  const keyOf = () => (ana ? { key: ana.key, scaleName: ana.isMinor ? 'minor' : 'major' } : song ? { key: song.key, scaleName: song.minor ? 'minor' : 'major' } : {});
+  const Quick = {
+    tuneSoft: () => ['음정 살짝 맞추기', [tuneStep(Object.assign({ strength: 0.5, retuneMs: 70, keepVibrato: true }, keyOf()))]],
+    tuneHard: () => ['음정 딱 맞추기', [tuneStep(Object.assign({ strength: 0.95, retuneMs: 15, keepVibrato: false }, keyOf()))]],
+    beat: () => { const bpm = song && recWithBacking ? song.bpm : val('qBpm') || (ana && ana.bpm) || 100; return ['박자 맞추기', [{ op: 'quantize', bpm, grid: 0.5, strength: 0.7, start: songMode() ? -(sel ? sel.s : 0) / SR : null, label: '박자 맞추는 중' }], { keep: false }]; },
+    bright: () => ['목소리 밝게', [{ op: 'eq', lowCut: 80, mid: -1, high: 3, air: 3, label: '밝게 하는 중' }]],
+    warm: () => ['따뜻하게', [{ op: 'eq', lowCut: 70, low: 3, mid: -1, high: -2, air: -1, label: '따뜻하게 하는 중' }]],
+    echo: () => ['울림 (노래방)', [{ op: 'echo', ms: song ? Math.round(song.secPerBeat * 500) : 260, label: '울림 넣는 중' }]],
+    noise: () => ['잡음 지우기', [{ op: 'gate', db: gateDb(), label: '잡음 지우는 중' }]],
+    level: () => ['소리 크기 맞추기', [{ op: 'tone', t: { comp: true, compAmt: 45 }, label: '소리 고르는 중' }, { op: 'normalize', db: -1 }]],
+    breath: () => ['숨소리 줄이기', [{ op: 'breath', db: 12, label: '숨소리 줄이는 중' }]],
+    keyUp: () => ['한 키 올리기', [{ op: 'transpose', semis: 1, formant: 0, label: '키 올리는 중' }]],
+    keyDown: () => ['한 키 내리기', [{ op: 'transpose', semis: -1, formant: 0, label: '키 내리는 중' }]],
+  };
+  let lastVibe = -1, lastWasVibe = false;
+  function afterQuick(r, from) { if (r && $('chkAutoPlay').checked) { cursor = from; playVocal(); } return r; }
+  async function quick(q) {
+    lastWasVibe = false;
+    if (!vocal.length) { toast('먼저 녹음하거나 노래 파일을 올려 주세요'); return null; }
+    if (q === 'trim') {
+      stopPlay();
+      try {
+        const r = await work('edit', { x: vocal, s: 0, e: vocal.length, trim: true, steps: [] }, '빈 곳 자르는 중');
+        let y = r.y;
+        if (songMode()) { const z = new Float32Array(r.info.trimEnd); z.set(y.subarray(0, Math.min(y.length, r.info.trimEnd - r.info.trimStart)), r.info.trimStart); y = z; } // 반주와 박자가 안 어긋나게 앞은 조용히만
+        pushUndo(); sel = null; setVocal(y); toast(`✔ 앞뒤 빈 곳 자르기 · ${fmt(vocal.length / SR)} (마음에 안 들면 ↶)`, 3500); return afterQuick(r, 0);
+      } catch (e) { toast('⚠ ' + e.message); return null; }
+    }
+    if ((q === 'tuneSoft' || q === 'tuneHard') && !ana) await analyzeNow(false);
+    const [name, steps, opt] = Quick[q](), from = sel ? sel.s : 0;
+    return afterQuick(await doEdit(name, steps, opt || {}), from);
+  }
+  qsa('[data-q]').forEach((b) => { b.onclick = () => quick(b.dataset.q); });
+  qsa('[data-undo]').forEach((b) => { b.onclick = () => $('btnUndo').click(); });
+  qsa('[data-play]').forEach((b) => { b.onclick = () => (playing && playing.kind === 'vocal' ? stopPlay() : playVocal()); });
+
+  // ───────── 느낌별 음색 ─────────
+  $('vibeList').innerHTML = D.Vibes.map((v, i) => `<button type="button" data-vibe="${i}"><b>${esc(v[0])}</b><span>어울려요: ${esc(v[1])}</span></button>`).join('');
+  async function applyVibe(i, again) {
+    if (!vocal.length) { toast('먼저 녹음하거나 노래 파일을 올려 주세요'); return null; }
+    if (!again && i !== lastVibe) { $('vibeAmt').value = D.Vibes[i][2]; refreshOutputs(); }
+    if (again && lastWasVibe && undo.length) { redo.length = 0; setVocal(undo.pop(), true); }
+    const v = D.Vibes[i], amt = val('vibeAmt'), from = sel ? sel.s : 0;
+    qsa('[data-vibe]').forEach((b) => b.classList.toggle('on', +b.dataset.vibe === i));
+    $('vibeDesc').innerHTML = `<b>${esc(v[0])}</b> · 세기 ${amt}% (추천 ${v[2]}%)<br>쓰는 효과: ${esc(v[3])}<br>어울리는 노래: ${esc(v[1])}`;
+    const r = await doEdit(`${v[0]} ${amt}%`, [{ op: 'vibe', i, amount: amt, label: '느낌 입히는 중' }]);
+    lastVibe = i; lastWasVibe = !!r; return afterQuick(r, from);
+  }
+  qsa('[data-vibe]').forEach((b) => { b.onclick = () => applyVibe(+b.dataset.vibe, false); });
+  $('btnVibeRe').onclick = () => { if (lastVibe < 0) return toast('먼저 느낌을 하나 고르세요'); applyVibe(lastVibe, true); };
 
   // ───────── 숫자 표시·탭 ─────────
-  const unit = { tuStr: '%', tuSpd: (v) => (+v === 0 ? '0 로봇' : v + 'ms'), tuCents: '센트', trSemi: (v) => (v > 0 ? '+' : '') + v + '반음', trForm: (v) => (v > 0 ? '+' : '') + v, qStr: '%', spd: '%', nudge: (v) => (v > 0 ? '+' : '') + v + 'ms', tLow: 'dB', tMid: 'dB', tHigh: 'dB', tAir: 'dB', tCompAmt: '%', tDeDb: 'dB', tDblAmt: '%', tDelayMs: 'ms', tDelayFb: '%', tDelayMix: '%', tRoom: '%', tRevMix: '%', cGate: 'dB', cGain: (v) => (v > 0 ? '+' : '') + v + 'dB', cFade: '초' };
+  const unit = { recGuideVol: '%', vibeAmt: '%', tuStr: '%', tuSpd: (v) => (+v === 0 ? '0 로봇' : v + 'ms'), tuCents: '센트', trSemi: (v) => (v > 0 ? '+' : '') + v + '반음', trForm: (v) => (v > 0 ? '+' : '') + v, qStr: '%', spd: '%', nudge: (v) => (v > 0 ? '+' : '') + v + 'ms', tLow: 'dB', tMid: 'dB', tHigh: 'dB', tAir: 'dB', tCompAmt: '%', tDeDb: 'dB', tDblAmt: '%', tDelayMs: 'ms', tDelayFb: '%', tDelayMix: '%', tRoom: '%', tRevMix: '%', cGate: 'dB', cGain: (v) => (v > 0 ? '+' : '') + v + 'dB', cFade: '초' };
   function refreshOutputs() { qsa('.sl').forEach((sl) => { const i = sl.querySelector('input'), o = sl.querySelector('output'), u = unit[i.id]; o.textContent = typeof u === 'function' ? u(i.value) : i.value + (u || ''); }); }
   qsa('.sl input').forEach((i) => i.addEventListener('input', () => { refreshOutputs(); if (i.id.startsWith('t') && $('tonePreset').value !== '0' && i.closest('[data-ed="tone"]')) $('tonePreset').value = '0'; }));
   $('tonePreset').onchange = () => setTonePreset(+$('tonePreset').value);
   $('packSel').onchange = () => { $('packDesc').textContent = Packs[+$('packSel').value][1]; }; $('packDesc').textContent = Packs[0][1];
   qsa('#editChips button').forEach((b) => { b.onclick = () => { qsa('#editChips button').forEach((x) => x.classList.toggle('on', x === b)); qsa('.edp').forEach((p) => { p.hidden = p.dataset.ed !== b.dataset.ed; }); }; });
-  function showTab(t) { qsa('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + t; }); qsa('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); window.scrollTo(0, 0); if (t === 'rec') requestAnimationFrame(drawWave); }
+  function showTab(t) { qsa('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + t; }); qsa('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); window.scrollTo(0, 0); if (t === 'rec') { renderLyrics(); requestAnimationFrame(drawWave); } }
   qsa('.tabbar button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
 
   // ───────── 앱 안 브라우저(디스코드·카톡 등) 안내 ─────────
@@ -512,5 +657,5 @@
   // 처음 그리기
   refreshOutputs(); updateInfo(); listTakes(); requestAnimationFrame(drawWave);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__dsong = { get vocal() { return vocal; }, get ana() { return ana; }, get song() { return song; }, setVocal, act, analyzeNow, composeNow, showTab, get sel() { return sel; }, set sel(v) { sel = v; drawWave(); updateInfo(); } };
+  window.__dsong = { quick, applyVibe, renderLyrics, ensureSing, karaokeAt, get kLines() { return kLines; }, get playing() { return playing; },  get vocal() { return vocal; }, get ana() { return ana; }, get song() { return song; }, setVocal, act, analyzeNow, composeNow, showTab, get sel() { return sel; }, set sel(v) { sel = v; drawWave(); updateInfo(); } };
 })();

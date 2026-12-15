@@ -31,21 +31,30 @@
             <div id="recHint" class="hint">빨간 버튼을 누르면 녹음이 시작됩니다. 다시 누르면 멈춰요.</div>
           </div>
         </div>
-        <label class="field">같이 틀 소리
-          <select id="selBacking">
-            <option value="none">없음 (목소리만)</option>
-            <option value="mix">반주 + 가이드 멜로디</option>
-            <option value="back">반주만</option>
-            <option value="guide">가이드 멜로디만</option>
-            <option value="click">박자 소리(메트로놈)</option>
-          </select>
-        </label>
-        <div class="tip">🎧 반주를 틀 때는 <b>이어폰</b>을 끼세요. 스피커로 틀면 반주가 같이 녹음돼요. 반주는 [🎹 작곡] 탭에서 만듭니다.</div>
+        <div id="lyrBox" class="lyrbox">
+          <div class="row between"><b>📜 부를 가사</b><span id="lyrSrc" class="muted small"></span></div>
+          <div id="lyrLines" class="lyrlines"><div class="lyr-empty">가사가 없어요. [✍ 작사]에서 만들면 여기에 크게 보여요.</div></div>
+        </div>
         <div class="row wrap">
-          <button id="btnOpen" class="btn" type="button">📂 노래 파일 열기</button>
+          <button id="btnAiSing" class="btn navy" type="button">🤖 AI가 먼저 불러 주기</button>
+          <button id="btnAiStop" class="btn" type="button">■ 그만</button>
+        </div>
+        <div class="hint">AI 가이드는 폰 안에서 만드는 '흥얼거리는 기계 목소리'예요. 음 높이·박자는 멜로디대로 정확하지만 발음은 또렷하지 않아요 → 가사는 위 칸을 보며 따라 부르세요.</div>
+        <div class="sub2">녹음할 때 같이 틀 소리 (녹음 중에도 켜고 끌 수 있어요)</div>
+        <div class="toggles">
+          <label class="chk"><input id="recBack" type="checkbox" checked> 🎹 반주</label>
+          <label class="chk"><input id="recGuide" type="checkbox" checked> 🤖 AI 가이드 노래</label>
+          <label class="chk"><input id="recMel" type="checkbox"> 🎵 멜로디(악기)</label>
+          <label class="chk"><input id="recClick" type="checkbox"> 🥁 박자 소리</label>
+        </div>
+        <div class="sl" data-help="AI 가이드 목소리 크기. 익숙해지면 줄이거나 끄고 불러 보세요.">가이드 크기 <input id="recGuideVol" type="range" min="0" max="100" value="70"><output></output></div>
+        <div class="tip">🎧 반주·가이드를 틀 때는 <b>이어폰</b>을 끼세요. 스피커로 틀면 같이 녹음돼요. 반주는 [🎹 작곡] 탭에서 만듭니다.</div>
+        <div class="row wrap">
+          <button id="btnOpen" class="btn" type="button">📂 노래 파일 올리기</button>
           <button id="btnFake" class="btn" type="button">🎵 예시 노래로 해 보기</button>
           <input id="fileIn" type="file" accept="audio/*,.wav,.mp3,.m4a" hidden>
         </div>
+        <div class="hint">이미 녹음한 노래(WAV·MP3·M4A)를 올려서 고칠 수 있어요. ⚠ 개인 연습용이에요. 남이 부른 곡을 올렸다면 바꾼 결과는 공개하지 마세요.</div>
       </div>
 
       <div class="card">
@@ -77,6 +86,38 @@
           <button id="btnAuto" class="btn navy" type="button">✨ 추천대로 한 번에 다듬기</button>
         </div>
         <div id="advice" class="advice">녹음하거나 파일을 열면 키·음정·박자·잡음을 살펴보고, 알맞은 설정을 아래 편집 칸에 넣어 드려요.</div>
+      </div>
+
+      <div class="card">
+        <div class="row between"><h2>⚡ 한 번 누르기</h2><label class="chk mini"><input id="chkAutoPlay" type="checkbox" checked> 누르면 바로 듣기</label></div>
+        <div class="hint">누르면 바로 적용돼요(고른 구간이 있으면 그 구간만). 마음에 안 들면 [↶ 되돌리기].</div>
+        <div class="qgrid">
+          <button type="button" data-q="tuneSoft">🎯 음정 살짝 맞추기</button>
+          <button type="button" data-q="tuneHard">🎯 음정 딱 맞추기</button>
+          <button type="button" data-q="beat">🥁 박자 맞추기</button>
+          <button type="button" data-q="bright">☀ 목소리 밝게</button>
+          <button type="button" data-q="warm">🔥 따뜻하게</button>
+          <button type="button" data-q="echo">🎤 울림 (노래방)</button>
+          <button type="button" data-q="noise">🧹 잡음 지우기</button>
+          <button type="button" data-q="level">🔊 소리 크기 맞추기</button>
+          <button type="button" data-q="breath">💨 숨소리 줄이기</button>
+          <button type="button" data-q="trim">✂ 앞뒤 빈 곳 자르기</button>
+          <button type="button" data-q="keyUp">⬆ 한 키 올리기</button>
+          <button type="button" data-q="keyDown">⬇ 한 키 내리기</button>
+        </div>
+        <div class="row wrap">
+          <button class="btn" type="button" data-undo>↶ 되돌리기</button>
+          <button class="btn" type="button" data-play>▶ 듣기</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🎨 느낌별 음색</h2>
+        <div class="hint">노래 분위기를 고르면 그 느낌의 소리(EQ·배음·압축·울림·떨림 등)를 입혀요. 특정 가수 목소리를 흉내 내는 기능은 아니에요.</div>
+        <div id="vibeList" class="vibes"></div>
+        <div class="sl" data-help="고르면 그 느낌의 추천 세기로 바뀌어요. 세기를 바꾼 뒤 아래 버튼을 누르면 다시 입혀요.">세기 <input id="vibeAmt" type="range" min="10" max="150" value="70"><output></output></div>
+        <div id="vibeDesc" class="tip">느낌을 하나 눌러 보세요.</div>
+        <button id="btnVibeRe" class="btn block" type="button">🔁 이 세기로 다시 입히기</button>
       </div>
 
       <div class="card">

@@ -431,6 +431,90 @@
     return x;
   }
 
+  // ───── 느낌별 음색 (실제 가수 흉내가 아니라 '분위기' 묶음) ─────
+  function saturate(x, drive, mixAmt) { // 배음 더하기(진공관·앰프 느낌)
+    const g = 1 + drive * 8, n = Math.tanh(g), y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) y[i] = x[i] * (1 - mixAmt) + (Math.tanh(x[i] * g) / n) * mixAmt;
+    return y;
+  }
+  function vibrato(x, rate, cents) { // 떨림(음 높이를 살짝 흔듦)
+    const dep = Math.max(0, cents) * 0.000578 * SR / (2 * Math.PI * rate), base = dep + 2, y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) y[i] = interp(x, i - base - dep * Math.sin(2 * Math.PI * rate * i / SR));
+    return y;
+  }
+  function breathy(x, level, hpHz) { // 숨 섞인(허스키) 소리: 목소리 크기를 따라가는 바람 소리
+    const hp = Biquad.highPass(hpHz, 0.7), lp = Biquad.lowPass(9000, 0.7), y = new Float32Array(x.length);
+    let env = 0, s = 12345; const a = Math.exp(-1 / (0.012 * SR));
+    for (let i = 0; i < x.length; i++) {
+      env = Math.max(Math.abs(x[i]), a * env);
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const w = ((s >>> 0) / 4294967296) * 2 - 1;
+      y[i] = x[i] + lp.run(hp.run(w)) * env * level * 3;
+    }
+    return y;
+  }
+  function vinyl(x, amt) { // 옛날 레코드: 지글거림 + 바늘 튀는 소리
+    const y = clone(x), lp = Biquad.lowPass(5000, 0.7); let s = 777;
+    for (let i = 0; i < y.length; i++) {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const r = (s >>> 0) / 4294967296;
+      y[i] += lp.run(r * 2 - 1) * 0.006 * amt + (r < 0.00012 * amt ? (r * 8000 - 0.5) * 0.25 : 0);
+    }
+    return y;
+  }
+  const bandLimit = (x, lo, hi) => runFilters(x, [Biquad.highPass(lo, 0.7), Biquad.highPass(lo, 0.7), Biquad.lowPass(hi, 0.7), Biquad.lowPass(hi, 0.7)]);
+
+  // [이름, 이런 노래에 어울려요, 추천 세기%, 쓰는 효과]
+  const Vibes = [
+    ['통기타 포크 (허스키·따뜻)', '잔잔한 포크·통기타 노래, 7080 감성, 이야기하듯 부르는 노래', 70, '따뜻한 저음 + 숨 섞인 허스키 + 살짝 배음 + 작은 방 울림'],
+    ['맑은 발라드 고음', '고음이 많은 발라드, 드라마 OST, 조용히 시작해 크게 터지는 노래', 70, '맑은 고음 + 공기감 + 톤 살짝 밝게 + 긴 홀 울림'],
+    ['트로트 꺾기', '트로트, 세미 트로트, 구성진 옛 가요', 65, '앞으로 나오는 중음 + 떨림 강조 + 짧은 메아리(슬랩백)'],
+    ['R&B 부드러움', 'R&B, 밤 분위기 노래, 부드러운 고백 노래', 65, '부드러운 저음 + 고음 공기감 + 겹친 목소리 + 매끈한 울림'],
+    ['락 거친 톤', '록, 밴드 음악, 소리 지르는 후렴, 응원가', 60, '앰프처럼 거친 배음 + 강한 중음 + 세게 누른 압축'],
+    ['라디오 · 옛날 레코드', '옛날 노래 느낌, 레트로 인트로, 회상 장면', 80, '좁은 라디오 소리 + 레코드 지글거림 + 느린 흔들림'],
+    ['속삭임 · 어쿠스틱', '조용한 어쿠스틱, 자장가, 카페 음악, 속삭이듯 부르는 노래', 60, '숨소리 살린 가까운 소리 + 고음 공기감 + 울림 적게'],
+    ['몽환 · 꿈결', '몽환적인 인디, 새벽 감성, 잔잔한 엔딩', 65, '겹친 목소리 + 긴 메아리 + 넓은 울림'],
+  ];
+  /** i번 느낌을 세기(%)만큼 입힌다 */
+  function vibe(x, i, amount = 70) {
+    const k = Math.max(0, Math.min(1.5, amount / 100)), pk = db(peak(x)); let y = x;
+    switch (i) {
+      case 0: y = eq(y, 90, 3 * k, -1 * k, -2 * k, -1 * k); y = saturate(y, 0.25 * k, 0.5 * Math.min(1, k)); y = breathy(y, 0.08 * k, 2500); y = compress(y, -18 - 6 * k, 2 + 2 * k); y = reverb(y, 0.45, 0.6, 0.14 * k); break;
+      case 1: y = transpose(y, 0, 0.5 * k); y = eq(y, 120, -1 * k, -1.5 * k, 3 * k, 4 * k); y = deEss(y, 5); y = compress(y, -20, 3); y = delay(y, 380, 0.25, 0.1 * k); y = reverb(y, 0.8, 0.4, 0.26 * k); break;
+      case 2: y = eq(y, 100, 0, 3.5 * k, 1.5 * k, 0); y = vibrato(y, 5.8, 22 * k); y = saturate(y, 0.15 * k, 0.4); y = compress(y, -20, 3); y = delay(y, 130, 0.2, 0.16 * k); y = reverb(y, 0.55, 0.5, 0.18 * k); break;
+      case 3: y = eq(y, 100, 2 * k, -2 * k, -1 * k, 2.5 * k); y = compress(y, -22, 3.5); y = doubler(y, 0.25 * k); y = delay(y, 300, 0.2, 0.1 * k); y = reverb(y, 0.65, 0.5, 0.2 * k); break;
+      case 4: y = eq(y, 130, -1 * k, 4 * k, 2 * k, -1 * k); y = saturate(y, 0.7 * k, Math.min(1, 0.75 * k + 0.1)); y = compress(y, -24, 2 + 3 * k); y = reverb(y, 0.35, 0.5, 0.1 * k); break;
+      case 5: { const dry = y; let w = bandLimit(y, 320, 3400); w = saturate(w, 0.35, 0.6); w = vibrato(w, 0.6, 10); w = vinyl(w, 1); w = normalize(w, pk); y = mix(dry, Math.max(0, 1 - k), w, Math.min(1, k)); break; }
+      case 6: y = eq(y, 120, -2 * k, -1 * k, 2 * k, 3 * k); y = breathy(y, 0.14 * k, 3000); y = compress(y, -26, 2 + 2 * k); y = reverb(y, 0.3, 0.6, 0.08 * k); break;
+      default: y = eq(y, 150, -1 * k, -2 * k, -1 * k, 2 * k); y = doubler(y, 0.35 * k); y = delay(y, 420, 0.4, 0.2 * k); y = reverb(y, 0.92, 0.4, 0.35 * k); break;
+    }
+    return normalize(y, Math.min(-1, pk));
+  }
+
+  // ───── 한 번 누르기 도우미 ─────
+  /** 앞뒤 조용한 곳 자르기(여유 pad초 남김) */
+  function trimSilence(x, pad = 0.15) {
+    const F = Math.floor(x.length / HOP), r = new Float32Array(F); let mx = 0;
+    for (let f = 0; f < F; f++) { let s = 0; for (let i = f * HOP; i < (f + 1) * HOP; i++) s += x[i] * x[i]; r[f] = Math.sqrt(s / HOP); mx = Math.max(mx, r[f]); }
+    const sorted = Array.from(r).sort((p, q) => p - q), noise = sorted[Math.floor(F * 0.1)] || 0, th = Math.max(noise * 4, mx * 0.04, 1e-4);
+    let a = 0, b = F - 1; while (a < F && r[a] < th) a++; while (b > a && r[b] < th) b--;
+    if (a >= F) return { y: clone(x), start: 0, end: x.length };
+    const s = Math.max(0, a * HOP - Math.floor(pad * SR)), e = Math.min(x.length, (b + 1) * HOP + Math.floor(pad * SR));
+    return { y: fade(x.slice(s, e), 0.01, 0.03), start: s, end: e };
+  }
+  /** 숨소리 줄이기: 노래 사이(목소리 없는 곳)의 작은 바람 소리만 낮춤 */
+  function breathReduce(x, amountDb = 12, pt) {
+    pt = pt || yin(x); const F = pt.frames, vs = [];
+    for (let f = 0; f < F; f++) if (pt.F0[f] > 0) vs.push(pt.Rms[f]);
+    if (!vs.length) return clone(x);
+    vs.sort((p, q) => p - q); const ref = vs[vs.length >> 1] * fromDb(-10), near = 6, g = new Float32Array(F);
+    let last = -1e9; const dist = new Int32Array(F);
+    for (let f = 0; f < F; f++) { if (pt.F0[f] > 0) last = f; dist[f] = f - last; }
+    last = 1e9; for (let f = F - 1; f >= 0; f--) { if (pt.F0[f] > 0) last = f; dist[f] = Math.min(dist[f], last - f); }
+    for (let f = 0; f < F; f++) g[f] = pt.F0[f] <= 0 && dist[f] > near && pt.Rms[f] < ref ? fromDb(-amountDb) : 1;
+    const y = new Float32Array(x.length); let cur = 1; const sm = Math.exp(-1 / (0.01 * SR));
+    for (let i = 0; i < x.length; i++) { const tg = g[Math.min(F - 1, Math.floor(i / HOP))]; cur = sm * cur + (1 - sm) * tg; y[i] = x[i] * cur; }
+    return y;
+  }
+
   // ───── 분석 ─────
   const KMaj = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
   const KMin = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
@@ -521,6 +605,6 @@
     SR, HOP, NoteNames, NoteShort, Major, Minor, Chromatic, Biquad, TimeMap, PitchTrack,
     midiOf, hzOf, db, fromDb, noteName, interp, yin, psola, snap, tuneShift, tuneOpts, pitchCorrect, transpose, meanCents,
     timeStretch, onsets, quantize, timingError, nudge, eq, compress, deEss, reverb, delay, doubler, noiseGate, peak, normalize, gain, fade, mix,
-    applyRegion, TonePresets, tonePreset, toneChain, analyze, estimateBpm, resample, wavBytes,
+    applyRegion, TonePresets, tonePreset, toneChain, Vibes, vibe, saturate, vibrato, breathy, trimSilence, breathReduce, analyze, estimateBpm, resample, wavBytes,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

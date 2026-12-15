@@ -16,6 +16,10 @@ function step(x, st, info) {
     case 'normalize': return D.normalize(x, st.db);
     case 'gain': return D.gain(x, st.db);
     case 'fade': return D.fade(x, st.inS, st.outS);
+    case 'vibe': return D.vibe(x, st.i, st.amount);
+    case 'eq': return D.eq(x, st.lowCut || 0, st.low || 0, st.mid || 0, st.high || 0, st.air || 0);
+    case 'echo': return D.reverb(D.delay(x, st.ms || 260, 0.3, st.mix != null ? st.mix : 0.18), 0.75, 0.5, st.rev != null ? st.rev : 0.28);
+    case 'breath': return D.breathReduce(x, st.db || 12);
     case 'silence': return new Float32Array(x.length);
     case 'cut': return new Float32Array(0);
     default: throw new Error('모르는 편집: ' + st.op);
@@ -33,6 +37,7 @@ self.onmessage = (e) => {
       const f = (seg) => { for (let i = 0; i < steps.length; i++) { self.postMessage({ id, progress: steps[i].label || '' }); seg = step(seg, steps[i], info); } return seg; };
       let y;
       if (a.keepOnly) { y = D.fade(a.x.slice(a.s, a.e), 0.01, 0.01); }
+      else if (a.trim) { const t = D.trimSilence(a.x); y = t.y; info.trimStart = t.start; info.trimEnd = t.end; }
       else y = D.applyRegion(a.x, a.s, a.e, f, a.keep);
       r = { y, info }; tr = [y.buffer];
     } else if (op === 'analyze') {
@@ -43,6 +48,9 @@ self.onmessage = (e) => {
       self.postMessage({ id, progress: '반주 만드는 중' });
       const back = M.render(s, true, false), guide = M.render(s, false, true);
       r = { song: s, chart: M.chart(s), back, guide }; tr = [back.buffer, guide.buffer];
+    } else if (op === 'sing') {
+      self.postMessage({ id, progress: 'AI가 가사를 부르는 중' });
+      const y = M.sing(a.song, a.voice); r = { y }; tr = [y.buffer];
     } else if (op === 'metronome') {
       const y = M.metronome(a.bpm, a.bars); r = { y }; tr = [y.buffer];
     } else if (op === 'fake') {
