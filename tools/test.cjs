@@ -2,6 +2,7 @@
 const path = require('path');
 require(path.join(__dirname, '..', 'dsp.js'));
 require(path.join(__dirname, '..', 'music.js'));
+require(path.join(__dirname, '..', 'review.js'));
 const D = globalThis.Dsp, M = globalThis.Music, SR = D.SR;
 let pass = 0, fail = 0; const lines = [];
 const check = (name, ok, detail) => { lines.push((ok ? '통과 ' : '실패 ') + name + ' — ' + detail); ok ? pass++ : fail++; };
@@ -115,6 +116,15 @@ tryit('느낌별 음색 8개', () => {
   });
   const weak = D.vibe(x, 4, 20), strong = D.vibe(x, 4, 120); let dw = 0, ds = 0; for (let j = 0; j < x.length; j++) { dw += Math.abs(weak[j] - x[j]); ds += Math.abs(strong[j] - x[j]); }
   check('느낌별 음색 8개', ok && ds > dw, det.join(', ') + ` / 세기 20%→120% 바뀜 ${(dw / x.length).toFixed(3)}→${(ds / x.length).toFixed(3)}`);
+});
+tryit('클로드 점검 요청 만들기', () => {
+  const R = globalThis.Review, sine = new Float32Array(SR * 4); for (let i = 0; i < sine.length; i++) sine[i] = 0.5 * Math.sin(2 * Math.PI * 997 * i / SR);
+  const lu = R.lufs(sine);
+  const lyr = '[1절]\n조용한 밤 작은 골목에 서서\n너를 기다려 별을 세어 보네\n[후렴]\n사랑해 오늘도 내일도\n사랑해 오늘도 내일도';
+  const s = M.compose({ genre: '발라드', mood: '설렘', lyrics: lyr, seed: 1, length: '짧게(약 1분)', voice: '남자', key: -1, minor: -1, bpm: 0 });
+  const v = D.fakeVoice(10, 4), a = D.analyze(v), f = R.facts(lyr, s, v, a), p = R.prompt(f, '후렴이 약한지');
+  const ok = Math.abs(lu + 9.03) < 0.3 && f.includes('4: 사랑해 오늘도 내일도') && f.includes('첫 후렴 시작') && f.includes('LUFS') && f.includes("'사랑해 오늘도 내일도' 2번") && p.includes('따라 하라거나') && p.includes('[먼저 고칠 3가지]') && p.includes('후렴이 약한지');
+  check('클로드 점검 요청 만들기', ok, `사인파 크기 ${lu.toFixed(2)} LUFS(기준 -9.03) · 숫자 ${f.split('\n').length}줄 · 요청 글 ${p.length}자`);
 });
 tryit('긴 노래 4분 편집', () => {
   const x = D.fakeVoice(240, 11); const det = []; let total = 0;

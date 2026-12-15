@@ -637,7 +637,21 @@
   $('tonePreset').onchange = () => setTonePreset(+$('tonePreset').value);
   $('packSel').onchange = () => { $('packDesc').textContent = Packs[+$('packSel').value][1]; }; $('packDesc').textContent = Packs[0][1];
   qsa('#editChips button').forEach((b) => { b.onclick = () => { qsa('#editChips button').forEach((x) => x.classList.toggle('on', x === b)); qsa('.edp').forEach((p) => { p.hidden = p.dataset.ed !== b.dataset.ed; }); }; });
-  function showTab(t) { qsa('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + t; }); qsa('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); window.scrollTo(0, 0); if (t === 'rec') { renderLyrics(); requestAnimationFrame(drawWave); } }
+  // ───────── 🔎 클로드 점검 요청 복사 ─────────
+  function reviewFacts() {
+    if (vocal.length > D.SR && !ana) { try { ana = D.analyze(vocal); } catch (e) { /* 분석 못 하면 녹음 숫자 없이 */ } }
+    return Review.facts($('rvLyr').checked ? $('lyText').value : '', $('rvSong').checked ? song : null, $('rvVoc').checked ? vocal : null, ana);
+  }
+  $('btnRvCopy').onclick = async () => {
+    const hasL = $('rvLyr').checked && Review.lyricLines($('lyText').value).length, hasS = $('rvSong').checked && song, hasV = $('rvVoc').checked && vocal.length > D.SR;
+    if (!hasL && !hasS && !hasV) { toast('점검할 것이 없어요. 작사·작곡·녹음(또는 노래 파일 올리기)을 먼저 해 주세요', 4500); return; }
+    const f = reviewFacts(), text = Review.prompt(f, $('rvAsk').value); $('rvFacts').textContent = f;
+    try { await navigator.clipboard.writeText(text); toast('📋 점검 요청을 복사했어요. 클로드 앱 대화창에 붙여 넣고 보내세요', 4500); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('📋 복사했어요. 클로드 앱에 붙여 넣으세요', 4500); }
+  };
+  $('btnRvOpen').onclick = () => { window.open('https://claude.ai/new', '_blank', 'noopener'); };
+
+  function showTab(t) { qsa('.tab').forEach((s) => { s.hidden = s.id !== 'tab-' + t; }); qsa('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); window.scrollTo(0, 0); if (t === 'rec') { renderLyrics(); requestAnimationFrame(drawWave); } if (t === 'review') { try { $('rvFacts').textContent = reviewFacts(); } catch (e) { /* 미리 보기 실패는 무시 */ } } }
   qsa('.tabbar button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
 
   // ───────── 앱 안 브라우저(디스코드·카톡 등) 안내 ─────────
