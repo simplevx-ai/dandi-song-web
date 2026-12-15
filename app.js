@@ -1,7 +1,7 @@
 /* 단디 노래만들기 (폰 웹앱) — 화면·녹음·재생·편집 연결 */
 (function () {
   'use strict';
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.1.1';
   const D = window.Dsp, M = window.Music, SR = D.SR;
   const $ = (id) => document.getElementById(id);
   const qsa = (s, el) => Array.from((el || document).querySelectorAll(s));
