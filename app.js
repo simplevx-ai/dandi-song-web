@@ -1,7 +1,7 @@
 /* 단디 노래만들기 (폰 웹앱) — 화면·녹음·재생·편집 연결 */
 (function () {
   'use strict';
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const D = window.Dsp, M = window.Music, SR = D.SR;
   const $ = (id) => document.getElementById(id);
   const qsa = (s, el) => Array.from((el || document).querySelectorAll(s));
@@ -325,7 +325,10 @@
   async function startRec() {
     if (rec) return;
     const want = $('recBack').checked || $('recGuide').checked || $('recMel').checked || $('recClick').checked;
-    if (want && song && $('recGuide').checked && !songAudio.sing) { try { await ensureSing(); } catch (e) { toast('⚠ AI 가이드를 못 만들었어요: ' + e.message); } }
+    if (want && song && $('recGuide').checked && !songAudio.sing) {
+      if (isAce()) toast('🎤 AI 가수 노래가 아직 없어요 → 이번엔 가이드 없이 녹음해요. [🎤 AI 가수가 먼저 불러 주기]로 먼저 받아 두세요', 5000);
+      else { try { await ensureSing(); } catch (e) { toast('⚠ AI 가이드를 못 만들었어요: ' + e.message); } }
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micHelp('nosupport'); return; }
     stopPlay(); const c = ac(); let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); }
@@ -499,7 +502,7 @@
     try {
       const r = await work('compose', { idea }, '작곡하는 중 (몇 초 걸려요)');
       song = r.song; const mix = D.normalize(D.mix(r.back, 0.85, r.guide, 0.75, 0), -1.5);
-      songAudio = { back: r.back, guide: r.guide, mix, sing: null }; baseKey = ''; renderLyrics();
+      songAudio = { back: r.back, guide: r.guide, mix, sing: null, sings: {} }; baseKey = ''; renderLyrics();
       $('songCard').hidden = false; $('songSum').textContent = song.summary;
       $('songChart').innerHTML = r.chart.map((c) => `<div class="sec"><div class="sn">[${esc(c.name)}] ${c.bars}마디</div>${c.rows.map((row) => `<div class="bars">${row.map((x) => `<span>${esc(x)}</span>`).join('')}</div>`).join('')}${c.sung.map((s) => `<div class="sung">♪ ${esc(s)}</div>`).join('')}</div>`).join('');
       if (!$('cKey').value || +$('cKey').value < 0) { /* 자동 키 그대로 */ }
@@ -530,7 +533,7 @@
     box.innerHTML = txt.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^\[.*\]$/.test(l) ? `<div class="lyr"><span class="sec">${esc(l.slice(1, -1))}</span></div>` : `<div class="lyr st">${esc(l)}</div>`)).join('');
   }
   function karaokeStart(c, t0, fromSec) {
-    karaokeStop(); if (!kLines.length) return; kClock = { c, t0, fromSec };
+    karaokeStop(); if (!kLines.length || aceGuideOn()) return; kClock = { c, t0, fromSec };
     const tick = () => { if (!kClock) return; karaokeAt(kClock.fromSec + kClock.c.currentTime - kClock.t0); kRaf = requestAnimationFrame(tick); };
     kRaf = requestAnimationFrame(tick);
   }
@@ -557,26 +560,83 @@
     if (!$('lyText').value.trim()) { toast('먼저 [✍ 작사]에서 가사를 만들거나 [🎹 작곡]에서 작곡해 주세요', 4500); return false; }
     $('cUseLyrics').checked = true; toast('가사에 맞춰 먼저 작곡할게요'); await composeNow(false); showTab('rec'); return !!song;
   }
+  // v1.3.0 가이드 목소리: 🤖 기계(폰 안) / 🎤 AI 가수 여자·남자(집 PC, ace.js)
+  const isAce = () => $('guideVoice').value.startsWith('ace');
+  function aceGuideOn() { return !!(songAudio && songAudio.singKind && songAudio.singKind.startsWith('ace') && (liveForce && liveForce.sing != null ? liveForce.sing : $('recGuide').checked)); }
   async function ensureSing() {
-    if (!song) return null; if (songAudio.sing) return songAudio.sing;
+    if (!song) return null;
+    const kind = $('guideVoice').value; songAudio.sings = songAudio.sings || {};
+    if (songAudio.sings[kind]) { songAudio.sing = songAudio.sings[kind]; songAudio.singKind = kind; return songAudio.sing; }
+    if (kind.startsWith('ace')) return aceSing(kind);
     const r = await work('sing', { song, voice: song.idea && song.idea.voice }, 'AI가 가사를 부르는 중 (처음 한 번만)');
-    songAudio.sing = r.y; return r.y;
+    songAudio.sings.machine = r.y; songAudio.sing = r.y; songAudio.singKind = 'machine'; return r.y;
+  }
+  let aceJob = null;
+  const aceSay = (t) => { $('aceStat').hidden = !t; $('aceStat').textContent = t || ''; };
+  async function decodeMono(bytes) {
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const ab = await new Promise((res, rej) => { const p = ac().decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); });
+    const n = ab.length, x = new Float32Array(n);
+    for (let ch = 0; ch < ab.numberOfChannels; ch++) { const d = ab.getChannelData(ch); for (let i = 0; i < n; i++) x[i] += d[i] / ab.numberOfChannels; }
+    return D.resample(x, ab.sampleRate);
+  }
+  async function aceSing(kind) {
+    if (aceJob) throw new Error('AI 가수가 이미 부르는 중이에요. 잠시 기다려 주세요');
+    const job = aceJob = { stop: false, song }; $('btnAiSing').disabled = true;
+    try {
+      const r = await window.PcAce.sing(song, kind === 'ace_male' ? 'male' : 'female', { say: aceSay, stopped: () => job.stop });
+      const y = await decodeMono(r.bytes);
+      if (job.song !== song || !songAudio) throw new Error('그사이 작곡이 바뀌어서 버렸어요. 다시 눌러 주세요');
+      songAudio.sings[kind] = y; songAudio.sing = y; songAudio.singKind = kind;
+      $('recBack').checked = false; $('recMel').checked = false; refreshGains();
+      const i = r.info || {};
+      aceSay(`✅ AI 가수(${kind === 'ace_male' ? '남자' : '여자'}) · 가사 ${i.lines || '?'}줄 · 노래 ${Math.round(y.length / SR)}초 · ${r.cached ? '저장해 둔 것' : r.secs + '초 걸림'}. 작곡 반주·멜로디는 꺼 뒀어요(AI 가수는 멜로디를 새로 지어 불러 박자가 안 맞아요, 다시 켤 수 있어요).`);
+      return y;
+    } catch (e) {
+      if (/연결/.test(e.message)) { $('btnPcLink').hidden = false; $('pcLinkBox').hidden = false; }
+      aceSay('⚠ ' + e.message); throw e;
+    } finally { if (aceJob === job) aceJob = null; $('btnAiSing').disabled = false; }
+  }
+  const GUIDE_HINT = {
+    machine: "🤖 기계 목소리는 폰 안에서 바로 만드는 '흥얼거리는 목소리'예요. 음 높이·박자는 작곡한 멜로디대로 정확하지만 발음은 또렷하지 않아요 → 가사는 위 칸을 보며 따라 부르세요. 진짜 사람처럼 부르는 노래는 위에서 🎤 AI 가수를 고르세요.",
+    ace: '🎤 AI 가수는 집 PC 그래픽카드(ACE-Step)가 가사를 진짜 노래로 불러 줘요. 처음엔 1~3분, 같은 가사는 다음부터 바로예요. 집 PC가 켜져 있어야 하고, 이 폰은 한 번 연결해야 해요. 멜로디는 AI가 새로 지어 부르므로 작곡한 멜로디·반주와 박자가 달라요 → 받으면 반주는 자동으로 꺼지고, 가사 줄 밝히기도 꺼져요.',
+  };
+  function guideUi() {
+    const kind = $('guideVoice').value, ace = kind.startsWith('ace');
+    $('btnAiSing').textContent = ace ? '🎤 AI 가수가 먼저 불러 주기' : '🤖 AI가 먼저 불러 주기';
+    $('guideHint').textContent = GUIDE_HINT[ace ? 'ace' : 'machine'];
+    $('btnPcLink').hidden = !ace; if (!ace) $('pcLinkBox').hidden = true;
+    if (songAudio) { songAudio.sings = songAudio.sings || {}; songAudio.sing = songAudio.sings[kind] || null; songAudio.singKind = songAudio.sing ? kind : null; refreshGains(); }
+    if (!ace) aceSay('');
+  }
+  $('guideVoice').value = ['machine', 'ace_female', 'ace_male'].includes(store.get('guideVoice', 'machine')) ? store.get('guideVoice', 'machine') : 'machine';
+  $('guideVoice').onchange = () => { store.set('guideVoice', $('guideVoice').value); if (aceJob) aceJob.stop = true; guideUi(); };
+  guideUi();
+  $('btnPcLink').onclick = () => { $('pcLinkBox').hidden = !$('pcLinkBox').hidden; };
+  $('btnPcLinkSave').onclick = () => { const ok = window.PcAce.saveLink($('pcLinkIn').value); toast(ok ? '✅ 집 PC와 연결했어요. 이제 [🎤 AI 가수가 먼저 불러 주기]를 누르세요' : '링크가 맞지 않아요. ONE LIFE 설정에서 만든 링크 전체를 붙여 넣어 주세요', 4500); if (ok) { $('pcLinkIn').value = ''; $('pcLinkBox').hidden = true; aceSay(''); } };
+  $('btnPcLinkForget').onclick = () => { window.PcAce.forget(); toast('이 폰의 집 PC 연결을 끊었어요'); };
+  if (/^#cl=/.test(location.hash)) {
+    const okLink = window.PcAce.saveLink(location.hash); history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => toast(okLink ? '✅ 집 PC 연결됨 — 🎤 AI 가수를 쓸 수 있어요' : '연결 링크가 잘못됐어요. ONE LIFE 설정에서 다시 만들어 주세요', 4500), 800);
   }
   $('btnAiSing').onclick = async () => {
     if (rec) return toast('녹음 중에는 못 해요');
     if (!(await ensureSong())) return;
-    try { await ensureSing(); } catch (e) { return toast('⚠ AI 가이드 실패: ' + e.message, 5000); }
+    if (isAce() && !songAudio.sings?.[$('guideVoice').value]) toast('🎤 집 PC AI 가수에게 맡겼어요. 처음엔 1~3분 걸려요. 화면을 켜 두세요', 5000);
+    try { await ensureSing(); } catch (e) { return toast('⚠ AI 가이드 실패: ' + e.message, 6000); }
     stopPlay(); const c = ac(), t0 = c.currentTime + 0.1;
     const srcs = startParts(c, t0, 0, null, { back: $('recBack').checked, sing: true, mel: $('recMel').checked, click: $('recClick').checked });
     if (!srcs.length) return;
-    srcs[0].onended = () => { if (playing && playing.kind === 'ai') stopPlay(); };
-    playing = { srcs, t0, from: 0, to: songAudio.back.length, kind: 'ai' };
+    // 가장 긴 소리가 끝나면 멈춤(AI 가수 노래는 반주와 길이가 다름)
+    const last = srcs.reduce((a, b) => (b.buffer.duration > a.buffer.duration ? b : a));
+    last.onended = () => { if (playing && playing.kind === 'ai') stopPlay(); };
+    playing = { srcs, t0, from: 0, to: Math.round(last.buffer.duration * SR), kind: 'ai' };
     $('lyrBox').classList.add('big'); karaokeStart(c, t0, 0); $('lyrBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    toast('🤖 AI가 먼저 불러요. 가사를 보며 익힌 뒤 빨간 버튼으로 녹음하세요', 4500);
+    toast(songAudio.singKind && songAudio.singKind.startsWith('ace') ? '🎤 AI 가수가 먼저 불러요. 가사를 보며 익힌 뒤 빨간 버튼으로 녹음하세요' : '🤖 AI가 먼저 불러요. 가사를 보며 익힌 뒤 빨간 버튼으로 녹음하세요', 4500);
   };
-  $('btnAiStop').onclick = () => { stopPlay(); $('lyrBox').classList.remove('big'); };
+  $('btnAiStop').onclick = () => { if (aceJob) { aceJob.stop = true; aceSay('멈추는 중…'); } stopPlay(); $('lyrBox').classList.remove('big'); };
   ['recBack', 'recGuide', 'recMel', 'recClick', 'recGuideVol'].forEach((id) => $(id).addEventListener('input', refreshGains));
-  ['recBack', 'recGuide', 'recMel', 'recClick'].forEach((id) => $(id).addEventListener('change', () => { refreshGains(); if (id === 'recGuide' && $(id).checked && song && !songAudio.sing && !rec) ensureSing().catch(() => {}); }));
+  ['recBack', 'recGuide', 'recMel', 'recClick'].forEach((id) => $(id).addEventListener('change', () => { refreshGains(); if (id === 'recGuide' && $(id).checked && song && !songAudio.sing && !rec && !isAce()) ensureSing().catch(() => {}); }));
 
   // ───────── 한 번 누르기 ─────────
   const keyOf = () => (ana ? { key: ana.key, scaleName: ana.isMinor ? 'minor' : 'major' } : song ? { key: song.key, scaleName: song.minor ? 'minor' : 'major' } : {});
@@ -667,7 +727,7 @@
   showInApp(false);
 
   // ───────── 앱 정보 ─────────
-  $('appInfo').innerHTML = `<div class="info-line"><b>단디 노래만들기 (폰용)</b> v${APP_VERSION}</div><div class="info-line">무료 · 만든이 단디</div><div class="info-line muted small">윈도우 PC판(단디 노래만들기)과 같은 방식으로 소리를 다듬어요. 서버·키·로그인 없이 폰 안에서만 돌아가요.</div>` + (window.updButton ? window.updButton(APP_VERSION) : '');
+  $('appInfo').innerHTML = `<div class="info-line"><b>단디 노래만들기 (폰용)</b> v${APP_VERSION}</div><div class="info-line">무료 · 만든이 단디</div><div class="info-line muted small">윈도우 PC판(단디 노래만들기)과 같은 방식으로 소리를 다듬어요. 서버·키·로그인 없이 폰 안에서 돌아가요. 🎤 AI 가수만 집 PC에 맡겨요(연결한 폰만).</div>` + (window.updButton ? window.updButton(APP_VERSION) : '');
 
   // 처음 그리기
   refreshOutputs(); updateInfo(); listTakes(); requestAnimationFrame(drawWave);

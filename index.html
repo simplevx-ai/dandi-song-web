@@ -35,11 +35,24 @@
           <div class="row between"><b>📜 부를 가사</b><span id="lyrSrc" class="muted small"></span></div>
           <div id="lyrLines" class="lyrlines"><div class="lyr-empty">가사가 없어요. [✍ 작사]에서 만들면 여기에 크게 보여요.</div></div>
         </div>
+        <label class="field">가이드 목소리<select id="guideVoice"><option value="machine">🤖 기계 목소리 (폰 안에서 · 바로)</option><option value="ace_female">🎤 AI 가수 · 여자 (집 PC · 진짜 노래)</option><option value="ace_male">🎤 AI 가수 · 남자 (집 PC · 진짜 노래)</option></select></label>
         <div class="row wrap">
           <button id="btnAiSing" class="btn navy" type="button">🤖 AI가 먼저 불러 주기</button>
           <button id="btnAiStop" class="btn" type="button">■ 그만</button>
+          <button id="btnPcLink" class="btn" type="button" hidden>🔗 집 PC 연결</button>
         </div>
-        <div class="hint">AI 가이드는 폰 안에서 만드는 '흥얼거리는 기계 목소리'예요. 음 높이·박자는 멜로디대로 정확하지만 발음은 또렷하지 않아요 → 가사는 위 칸을 보며 따라 부르세요. 사람 같은 목소리(여자·남자)는 큰 AI 모델과 그래픽카드가 필요해서 폰에서는 안 되고, <b>PC판 v0.3.0</b>(그래픽카드 있는 PC)에서 돼요.</div>
+        <div id="pcLinkBox" class="tip" hidden>
+          <b>🔗 집 PC 연결 (이 폰에 한 번만)</b>
+          <ol class="small" style="padding-left:18px;margin:6px 0">
+            <li>폰의 <b>ONE LIFE</b> 앱 → ⚙️ 설정 → <b>🔗 연결 링크 만들기</b></li>
+            <li>그 링크를 복사해 아래 칸에 붙여 넣고 [연결]을 누르세요. (네이버 글쓰기 도우미를 이 폰에서 이미 연결했다면 따로 할 필요 없어요.)</li>
+          </ol>
+          <label class="field">연결 링크<input id="pcLinkIn" placeholder="https://simplevx-ai.github.io/…#cl=…" autocomplete="off"></label>
+          <div class="row wrap"><button id="btnPcLinkSave" class="btn primary" type="button">연결</button><button id="btnPcLinkForget" class="btn" type="button">이 폰 연결 끊기</button></div>
+          <div class="small muted">링크에는 '글쓰기·노래 맡기기' 전용 코드만 있어요. 남에게 보내지 마세요.</div>
+        </div>
+        <div id="aceStat" class="hint" hidden></div>
+        <div id="guideHint" class="hint"></div>
         <div class="sub2">녹음할 때 같이 틀 소리 (녹음 중에도 켜고 끌 수 있어요)</div>
         <div class="toggles">
           <label class="chk"><input id="recBack" type="checkbox" checked> 🎹 반주</label>
@@ -377,6 +390,7 @@
   <script src="dsp.js"></script>
   <script src="music.js"></script>
   <script src="review.js"></script>
+  <script src="ace.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

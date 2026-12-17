@@ -3,6 +3,7 @@ const path = require('path');
 require(path.join(__dirname, '..', 'dsp.js'));
 require(path.join(__dirname, '..', 'music.js'));
 require(path.join(__dirname, '..', 'review.js'));
+require(path.join(__dirname, '..', 'ace.js'));
 const D = globalThis.Dsp, M = globalThis.Music, SR = D.SR;
 let pass = 0, fail = 0; const lines = [];
 const check = (name, ok, detail) => { lines.push((ok ? '통과 ' : '실패 ') + name + ' — ' + detail); ok ? pass++ : fail++; };
@@ -150,6 +151,20 @@ tryit('AI 가이드 노래', () => {
   const L = M.lyricLines(s), h = M.hangul('밥');
   check('AI 가이드 노래', ok >= s.melody.length * 0.95 && !v.some(Number.isNaN) && h.cho === 7 && h.jung === 0 && h.jong === 17, `음 ${s.melody.length}개 중 ${ok}개 음 높이 맞음, ${(v.length / SR).toFixed(0)}초 ${t}ms`);
   check('노래방 가사 줄', L.length > 8 && L.every((l, i) => l.t1 > l.t0 && (i === 0 || l.t0 >= L[i - 1].t0)), `${L.length}줄, 첫 줄 ${L[0].t0.toFixed(1)}초 '${L[0].text}'`);
+});
+
+tryit('AI 가수 요청 값(집 PC)', () => {
+  const A = globalThis.PcAce;
+  const ly = M.writeLyrics({ keywords: '퇴근길, 라면', mood: '잔잔', seed: 1 });
+  const s = M.compose({ genre: '발라드', mood: '잔잔', voice: '여자', lyrics: ly, seed: 3 });
+  const sp = A.spec(s, 'male'), n = A.lineCount(sp);
+  const want = s.sections.reduce((k, x) => k + (x.lines || []).filter((l) => l.trim()).length, 0);
+  const tok = 'a'.repeat(32), u = 'https://script.google.com/macros/s/AKfyc_test-1/exec';
+  const link = 'https://simplevx-ai.github.io/naver-writer/#cl=' + Buffer.from(JSON.stringify({ u, t: tok })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const p = A.parseLink(link), bad1 = A.parseLink('https://evil.example/#cl=' + Buffer.from(JSON.stringify({ u: 'https://evil.example/x', t: tok })).toString('base64')), bad2 = A.parseLink('아무 글');
+  const okLink = p && p.u === u && p.t === tok && !bad1 && !bad2;
+  check('AI 가수 요청 값(집 PC)', n === want && n > 4 && sp.voice === 'male' && sp.bpm === s.bpm && sp.key === s.key && sp.genre === '발라드' && sp.seed === 3 && okLink && A.MARK === '[단디노래 AI 가수 v1]',
+    `가사 ${n}줄(${sp.sections.length}구간), ${sp.bpm}BPM 키 ${sp.key}, 연결 링크 읽기 ${okLink ? '맞음' : '틀림'}(다른 주소·아무 글은 거절)`);
 });
 
 lines.unshift(`단디 노래만들기 웹앱 자체 시험 — 통과 ${pass}, 실패 ${fail}, ${((Date.now() - t0) / 1000).toFixed(1)}초`);
