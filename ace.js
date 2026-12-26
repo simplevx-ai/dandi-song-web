@@ -100,8 +100,9 @@
     while (Date.now() - t0 < LIMIT) {
       await new Promise((r) => setTimeout(r, 6000));
       if (stopped()) { try { await call(cfg, 'claudeGet', { id: a.id, cancel: true }); } catch (e) { /* 무시 */ } throw new Error('멈췄어요'); }
-      let g; try { g = await call(cfg, 'claudeGet', { id: a.id }); } catch (e) { continue; }
+      let g; try { g = await call(cfg, 'claudeGet', { id: a.id }); } catch (e) { g = null; }
       const sec = Math.round((Date.now() - t0) / 1000);
+      if (!g) { if (!stopped()) say(`⏳ 연결이 느리거나 끊겨서 다시 확인하는 중… ${sec}초 (맡긴 노래는 집 PC에서 계속 만들어요)`); continue; }
       if (g.status === '완료' && g.text) {
         let j; try { j = JSON.parse(g.text); } catch (e) { throw new Error('집 PC 답을 읽지 못했어요(처리기가 옛 버전일 수 있어요).'); }
         if (j.kind !== 'dandi-ace' || !j.b64) throw new Error('집 PC 답이 노래가 아니에요(처리기가 옛 버전일 수 있어요).');

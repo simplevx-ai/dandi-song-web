@@ -1,7 +1,7 @@
 /* 단디 노래만들기 (폰 웹앱) — 화면·녹음·재생·편집 연결 */
 (function () {
   'use strict';
-  const APP_VERSION = '1.3.1';
+  const APP_VERSION = '1.3.2';
   const D = window.Dsp, M = window.Music, SR = D.SR;
   const $ = (id) => document.getElementById(id);
   const qsa = (s, el) => Array.from((el || document).querySelectorAll(s));
@@ -31,7 +31,7 @@
       if (m.progress !== undefined) { if (m.progress) $('busyText').textContent = '⏳ ' + m.progress + '…'; return; }
       delete pend[m.id]; m.ok ? p.res(m.r) : p.rej(new Error(m.err));
     };
-    worker.onerror = (e) => { Object.values(pend).forEach((p) => p.rej(new Error(e.message || '계산 오류'))); for (const k in pend) delete pend[k]; worker = null; };
+    worker.onerror = (e) => { Object.values(pend).forEach((p) => p.rej(new Error(!e.message || /importScripts|NetworkError|SyntaxError/.test(e.message) ? '계산 프로그램을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요' : e.message))); for (const k in pend) delete pend[k]; worker = null; };
     return worker;
   }
   async function work(op, a, label) {
@@ -321,9 +321,10 @@
   };
 
   // ───────── 녹음 ─────────
-  let rec = null;
-  async function startRec() {
-    if (rec) return;
+  let rec = null, recWait = false;
+  // 마이크가 열리기 전에 또 누르면 녹음이 두 개 겹쳐 하나가 안 꺼지므로 막는다
+  async function startRec() { if (rec || recWait) return; recWait = true; try { await openRec(); } finally { recWait = false; } }
+  async function openRec() {
     const want = $('recBack').checked || $('recGuide').checked || $('recMel').checked || $('recClick').checked;
     if (want && song && $('recGuide').checked && !songAudio.sing) {
       if (isAce()) toast('🎤 AI 가수 노래가 아직 없어요 → 이번엔 가이드 없이 녹음해요. [🎤 AI 가수가 먼저 불러 주기]로 먼저 받아 두세요', 5000);
